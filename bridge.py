@@ -35,6 +35,7 @@ ES={
     'Return to the new timeline.':'Vuelve a la nueva línea de tiempo.',
     'Resolve could not conform the source frame rate. Check the new timeline.':'Resolve no pudo ajustar la tasa de fotogramas. Revisa la nueva línea de tiempo.',
     'Resolve could not set the shot position.':'Resolve no pudo ajustar la posición del plano.',
+    'Resolve could not set the split-screen position.':'Resolve no pudo ajustar la pantalla dividida.',
     'Cannot add a video track.':'No se pudo añadir una pista de vídeo.',
     'Could not name the new track.':'No se pudo nombrar la nueva pista.',
     'Your timeline or marks changed. Reload the clip before applying.':'Tu línea de tiempo o marcas cambiaron. Recarga el clip antes de aplicar.',
@@ -124,7 +125,7 @@ def describe(marked=None):
         require(right>left,'Set the Out point after the In point.')
     clips=[]
     for i in range(1,t.GetTrackCount('video')+1):
-        if t.GetTrackName('video',i) in ('Caption Studio','CS · Framing') or not t.GetIsTrackEnabled('video',i): continue
+        if t.GetTrackName('video',i) in ('Caption Studio','CS · Framing','CS · Split Top') or not t.GetIsTrackEnabled('video',i): continue
         for x in t.GetItemListInTrack('video',i):
             if x.GetClipEnabled() and (not marked or x.GetStart()<right and x.GetEnd()>left):clips.append(x)
     require(len(clips)==1,'Set I and O inside one continuous camera shot and click Load I/O.')
@@ -231,6 +232,30 @@ def crop(clip,center,width):
     require(clip.SetProperty('Scaling',r.SCALE_FILL) and clip.SetProperty('Pan',(0.5-center)*width),
             'Resolve could not set the shot position.')
 
+def crop_split(clip,center,w,h,sw,sh,is_top):
+    zoom=0.62
+    rend_h=h*zoom
+    half_h=rend_h/2.0
+    top_margin=rend_h*0.03
+    scale_factor=(sw/sh)/(w/h)
+    if is_top:
+        tilt=(h/2.0+top_margin)-half_h
+        cb=max(0.0,(half_h-tilt)/(zoom*scale_factor))
+    else:
+        tilt=top_margin-half_h
+        cb=0.0
+    ok=(clip.SetProperty('Scaling',r.SCALE_FILL) and clip.SetProperty('ZoomX',zoom) and clip.SetProperty('ZoomY',zoom)
+        and clip.SetProperty('Pan',(0.5-center)*w*zoom) and clip.SetProperty('Tilt',tilt)
+        and clip.SetProperty('CropTop',0.0) and clip.SetProperty('CropBottom',cb))
+    require(ok,'Resolve could not set the split-screen position.')
+
+def valid_cut(s):
+    if not isinstance(s,list) or len(s)<2 or not isinstance(s[0],int):return False
+    if len(s)==2 and isinstance(s[1],(int,float)):return 0<=s[1]<=1
+    if len(s)==4 and s[1]=='split' and isinstance(s[2],(int,float)) and isinstance(s[3],(int,float)):
+        return 0<=s[2]<=1 and 0<=s[3]<=1
+    return False
+
 def track(new,label):
     require(new.AddTrack('video'),'Cannot add a video track.')
     n=new.GetTrackCount('video')
@@ -243,7 +268,10 @@ def apply(d):
     shots=d.get('cuts',[])
     bounds=[s[0] for s in shots]+[cur['frames']]
     require(not shots or (bounds[0]==0 and all(isinstance(a,int) and a<b for a,b in zip(bounds,bounds[1:]))
-                          and all(0<=s[1]<=1 for s in shots)),'Review your framing cuts.')
+                          and all(valid_cut(s) for s in shots)),'Review your framing cuts.')
+    res_str=str(source.GetClipProperty('Resolution') or '1920x1080')
+    try:sw,sh=map(float,res_str.lower().split('x'))
+    except ValueError:sw,sh=1920.0,1080.0
     movie=Path(d['movie']).resolve() if d.get('movie') else None
     require(not movie or movie.parent==ROOT and movie.is_file() and movie.suffix=='.mov','Missing overlay.')
     name=('Reel' if cur['marked'] else t.GetName().split(' · CS ')[0])+' · CS '+d['style']+' '+time.strftime('%H%M%S')
@@ -258,19 +286,28 @@ def apply(d):
                 and float(new.GetSetting('timelineFrameRate'))==cur['fps'],'Check the new timeline settings.')
         record=new.GetStartFrame()
         base=place(new,source,record,cur['start'],cur['frames'],ratio)
-        crop(base,shots[0][1] if shots else .5,cur['w'])
+        first_c=shots[0][2] if shots and shots[0][1]=='split' else (shots[0][1] if shots else .5)
+        crop(base,first_c,cur['w'])
         require(any(a.GetDuration()==cur['frames'] and a.GetStart()==record for i in range(1,new.GetTrackCount('audio')+1)
                     for a in new.GetItemListInTrack('audio',i)),'Check the audio in the new timeline.')
     else:
         record=cur['record']
         for i in range(1,new.GetTrackCount('video')+1):
-            if new.GetTrackName('video',i) in ('Caption Studio','CS · Framing'):
+            if new.GetTrackName('video',i) in ('Caption Studio','CS · Framing','CS · Split Top'):
                 require(new.SetTrackEnable('video',i,False),'Could not hide the old overlay.')
     if shots:
         n=track(new,'CS · Framing')
-        for (start,center),end in zip(shots,bounds[1:]):
+        has_split=any(s[1]=='split' for s in shots)
+        n_top=track(new,'CS · Split Top') if has_split else None
+        for s,end in zip(shots,bounds[1:]):
+            start=s[0]
             item=place(new,source,record+start,cur['start']+start*ratio,end-start,ratio,n)
-            crop(item,center,cur['w'])
+            if s[1]=='split':
+                crop_split(item,s[3],cur['w'],cur['h'],sw,sh,False)
+                top_item=place(new,source,record+start,cur['start']+start*ratio,end-start,ratio,n_top)
+                crop_split(top_item,s[2],cur['w'],cur['h'],sw,sh,True)
+            else:
+                crop(item,s[1],cur['w'])
         actual=sorted(new.GetItemListInTrack('video',n),key=lambda x:x.GetStart())
         require([(a.GetStart()-record,a.GetEnd()-record) for a in actual]==list(zip(bounds,bounds[1:])),
                 'Resolve left a gap in the framing track. Export stopped.')

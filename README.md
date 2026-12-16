@@ -4,7 +4,7 @@
 
 Use **Source** to open a timeline in Resolve and load it in Caption Studio. The selector shows the duration of marked ranges. **Load active** follows the timeline currently open in Resolve.
 
-Automatic framing runs first. Each slider moves one shared cut between the adjacent shots. Use **−** or **+** for individual frames, **+ Add framing between** to insert extra cuts between existing shots, and **Preview** to hear the exchange across the cut. The first shot always starts at frame zero. Cuts cannot pass their neighbors. With a fixed two-seat camera, the app favors the visible host if only one seat has a detectable face for at least 1.2 seconds. Check the preview when hosts turn away or leave the picture.
+Automatic framing runs first and shows all shots on a horizontal timeline with a speech activity strip underneath. Drag any handle between two blocks to stretch one shot and shorten its neighbor without creating gaps. Click the ruler to scrub, click a shot to switch between **Left**, **Right**, or **Split** (top/bottom both speakers), or double-click a shot to split it. Toggle **Split screen (both)** on or off to include or disable split-screen suggestions (saved in `config.json`). With a fixed two-seat camera, the app favors the visible host if only one seat has a detectable face for at least 1.2 seconds. Check the preview when hosts turn away or leave the picture.
 
 Video preview loops by default. Toggle the loop button in the player bar (or in Settings) to stop looping. Language follows macOS by default and can be switched between System, Spanish, and English in Settings. Preferences are saved in `~/Movies/Caption Studio/config.json`.
 

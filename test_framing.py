@@ -43,3 +43,14 @@ class FramingTests(unittest.TestCase):
     def test_empty_seat_15hz(self):
         plan=detect([[[.7,.1,.2,.08]]]*30,48,24,[[0,2,'Hi']],sample_rate=15.0)
         self.assertEqual(plan['coverage'],[[0,48,1]])
+    def test_split_screen_suggestion_when_both_active(self):
+        # 15 Hz: 2s Left only, 2s both talking simultaneously, 2s Right only
+        rows=[]
+        for i in range(90):
+            l_open=.02+(.04 if i%2 and i<60 else 0)
+            r_open=.02+(.04 if i%2 and i>=30 else 0)
+            rows.append([[.31,l_open,.12,.1],[.69,r_open,.12,.1]])
+        words=[[0.0,1.9,'Uno.'],[2.0,3.9,'Juntas.'],[4.0,5.9,'Dos.']]
+        plan=detect(rows,144,24,words,sample_rate=15.0)
+        self.assertIn(2,[s[1] for s in plan['splitShots']])
+        self.assertNotIn(2,[s[1] for s in plan['shots']])

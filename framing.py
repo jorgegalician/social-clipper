@@ -196,11 +196,72 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
         if frame - shots[-1][0] >= min_shot and frames - frame >= min_tail and shots[-1][1] != which:
             shots.append([frame, which])
 
+    cov_runs = coverage(rows, centers, frames, fps, sample_rate)
+
+    # Suggest split-screen (side=2) during sustained simultaneous speech / shared reactions,
+    # aligned cleanly to sentence/clause boundaries so cuts never flicker mid-phrase.
+    dual = []
+    for i in range(n):
+        t = i / sample_rate
+        in_speech = (not words) or any(w[0] - 0.18 <= t <= w[1] + 0.18 for w in words)
+        if not in_speech or seats[0][i] is None or seats[1][i] is None:
+            dual.append(False)
+            continue
+        lo_v = min(vis[0][i], vis[1][i])
+        hi_v = max(vis[0][i], vis[1][i])
+        dual.append(lo_v >= 0.42 * scale and hi_v > 0 and (lo_v / hi_v) >= 0.52)
+
+    min_split_frames = max(min_shot, round(fps * 1.10))
+    clause_bounds = sorted(set([0.0] + boundaries + [frames / fps]))
+    split_intervals = []
+    for c0, c1 in zip(clause_bounds, clause_bounds[1:]):
+        i0 = max(0, round(c0 * sample_rate))
+        i1 = min(n, max(i0 + 1, round(c1 * sample_rate)))
+        if i1 - i0 < max(4, round(sample_rate * 0.50)):
+            continue
+        frac = sum(dual[i0:i1]) / (i1 - i0)
+        if frac >= 0.42:
+            a, b = max(0, round(c0 * fps)), min(frames, round(c1 * fps))
+            if not any(a < ce and b > cs for cs, ce, _ in cov_runs):
+                if split_intervals and a - split_intervals[-1][1] <= round(fps * 0.85):
+                    split_intervals[-1][1] = max(split_intervals[-1][1], b)
+                else:
+                    split_intervals.append([a, b])
+    split_intervals = [[a, b] for a, b in split_intervals if b - a >= min_split_frames]
+
+    def build_split_shots(base_shots, intervals):
+        if not intervals:
+            return [list(s) for s in base_shots]
+        pts = {0}
+        for f, _ in base_shots:
+            pts.add(f)
+        for a, b in intervals:
+            pts.add(a)
+            if b < frames:
+                pts.add(b)
+        ordered = sorted(p for p in pts if 0 <= p < frames)
+        merged = []
+        for idx_p, p in enumerate(ordered):
+            end_p = ordered[idx_p + 1] if idx_p + 1 < len(ordered) else frames
+            if end_p - p < max(1, round(fps * 0.25)) and merged:
+                continue
+            in_split = any(a <= p < b for a, b in intervals)
+            if in_split:
+                s = 2
+            else:
+                s = next((side for f, side in reversed(base_shots) if f <= p), base_shots[0][1])
+            if not merged or merged[-1][1] != s:
+                merged.append([p, s])
+        return merged or [list(s) for s in base_shots]
+
+    split_shots = build_split_shots(shots, split_intervals)
+
     return dict(
         centers=centers,
         reliable=reliable,
         shots=shots,
-        coverage=coverage(rows, centers, frames, fps, sample_rate),
+        splitShots=split_shots,
+        coverage=cov_runs,
     )
 
 def analyze(video, d):
