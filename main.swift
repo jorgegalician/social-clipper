@@ -14,24 +14,36 @@ func systemLang() -> String {
     (Locale.preferredLanguages.first?.lowercased().hasPrefix("es") == true) ? "es" : "en"
 }
 
-func readStoredConfig() -> (language: String, loop: Bool, exportDir: String, allowSplit: Bool, splitZoom: Double) {
+func readStoredConfig() -> (language: String, loop: Bool, exportDir: String, allowSplit: Bool, splitZoom: Double, styleIndex: Int, styleSize: String, stylePos: String, styleColor: String, previewPct: Double, dockHeight: Double) {
     var language = "auto"
     var loop = true
     var exportDir = defaultExportDir
     var allowSplit = true
     var splitZoom = 0.68
+    var styleIndex = 0
+    var styleSize = ".081"
+    var stylePos = ".65"
+    var styleColor = ""
+    var previewPct = 35.0
+    var dockHeight = 156.0
     if let data = try? Data(contentsOf: configURL),
        let obj = try? JSONSerialization.jsonObject(with: data) as? Dict {
         if let l = obj["language"] as? String, ["auto", "en", "es"].contains(l) { language = l }
         if let lp = obj["loop"] as? Bool { loop = lp }
         if let sp = obj["allowSplit"] as? Bool { allowSplit = sp }
         if let sz = obj["splitZoom"] as? Double { splitZoom = max(0.55, min(1.15, sz)) }
+        if let si = obj["styleIndex"] as? Int, si >= 0, si < 24 { styleIndex = si }
+        if let ss = obj["styleSize"] as? String, [".066", ".081", ".1"].contains(ss) { styleSize = ss }
+        if let spos = obj["stylePos"] as? String, [".42", ".54", ".65"].contains(spos) { stylePos = spos }
+        if let sc = obj["styleColor"] as? String { styleColor = sc }
+        if let pp = obj["previewPct"] as? Double { previewPct = max(20.0, min(65.0, pp)) }
+        if let dh = obj["dockHeight"] as? Double { dockHeight = max(135.0, min(420.0, dh)) }
         if let dir = obj["exportDir"] as? String {
             let trimmed = dir.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { exportDir = (trimmed as NSString).expandingTildeInPath }
         }
     }
-    return (language, loop, exportDir, allowSplit, splitZoom)
+    return (language, loop, exportDir, allowSplit, splitZoom, styleIndex, styleSize, stylePos, styleColor, previewPct, dockHeight)
 }
 
 func effectiveLang(_ language: String? = nil) -> String {
@@ -144,6 +156,12 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             "loop": cfg.loop,
             "allowSplit": cfg.allowSplit,
             "splitZoom": cfg.splitZoom,
+            "styleIndex": cfg.styleIndex,
+            "styleSize": cfg.styleSize,
+            "stylePos": cfg.stylePos,
+            "styleColor": cfg.styleColor,
+            "previewPct": cfg.previewPct,
+            "dockHeight": cfg.dockHeight,
             "exportDir": cfg.exportDir,
             "defaultExportDir": defaultExportDir
         ]
@@ -156,11 +174,24 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
         if let sp = patch["allowSplit"] as? Bool { cfg.allowSplit = sp }
         if let sz = patch["splitZoom"] as? Double { cfg.splitZoom = max(0.55, min(1.15, sz)) }
         else if let szi = patch["splitZoom"] as? Int { cfg.splitZoom = max(0.55, min(1.15, Double(szi))) }
+        if let si = patch["styleIndex"] as? Int, si >= 0, si < 24 { cfg.styleIndex = si }
+        if let ss = patch["styleSize"] as? String, [".066", ".081", ".1"].contains(ss) { cfg.styleSize = ss }
+        if let spos = patch["stylePos"] as? String, [".42", ".54", ".65"].contains(spos) { cfg.stylePos = spos }
+        if let sc = patch["styleColor"] as? String { cfg.styleColor = sc }
+        if let pp = patch["previewPct"] as? Double { cfg.previewPct = max(20.0, min(65.0, pp)) }
+        else if let ppi = patch["previewPct"] as? Int { cfg.previewPct = max(20.0, min(65.0, Double(ppi))) }
+        if let dh = patch["dockHeight"] as? Double { cfg.dockHeight = max(135.0, min(420.0, dh)) }
+        else if let dhi = patch["dockHeight"] as? Int { cfg.dockHeight = max(135.0, min(420.0, Double(dhi))) }
         if let dir = patch["exportDir"] as? String {
             let trimmed = dir.trimmingCharacters(in: .whitespacesAndNewlines)
             cfg.exportDir = trimmed.isEmpty ? defaultExportDir : (trimmed as NSString).expandingTildeInPath
         }
-        let stored: Dict = ["language": cfg.language, "loop": cfg.loop, "allowSplit": cfg.allowSplit, "splitZoom": cfg.splitZoom, "exportDir": cfg.exportDir]
+        let stored: Dict = [
+            "language": cfg.language, "loop": cfg.loop, "allowSplit": cfg.allowSplit, "splitZoom": cfg.splitZoom,
+            "styleIndex": cfg.styleIndex, "styleSize": cfg.styleSize, "stylePos": cfg.stylePos, "styleColor": cfg.styleColor,
+            "previewPct": cfg.previewPct, "dockHeight": cfg.dockHeight,
+            "exportDir": cfg.exportDir
+        ]
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         try json(stored).write(to: configURL, options: .atomic)
         let lang = effectiveLang(cfg.language)
@@ -180,9 +211,9 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             cfg.mediaTypesRequiringUserActionForPlayback=[]
             web=WKWebView(frame:.zero,configuration:cfg)
             web.navigationDelegate=self
-            win=NSWindow(contentRect:NSRect(x:0,y:0,width:960,height:700),styleMask:[.titled,.resizable,.closable,.miniaturizable],backing:.buffered,defer:false)
+            win=NSWindow(contentRect:NSRect(x:0,y:0,width:1080,height:760),styleMask:[.titled,.resizable,.closable,.miniaturizable],backing:.buffered,defer:false)
             win.title="Caption Studio"
-            win.minSize=NSSize(width:760,height:595)
+            win.minSize=NSSize(width:800,height:640)
             win.appearance=NSAppearance(named:.darkAqua)
             win.contentView=web
             win.center()
