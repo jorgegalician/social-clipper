@@ -1,0 +1,319 @@
+import AppKit
+import WebKit
+typealias Dict = [String:Any]
+let fm = FileManager.default
+let root = fm.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Caption Studio")
+let configURL = root.appendingPathComponent("config.json")
+let defaultExportDir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
+let resources = Bundle.main.resourceURL!
+let queue = DispatchQueue(label:"studio.render")
+let app = NSApplication.shared
+signal(SIGPIPE, SIG_IGN)
+
+func systemLang() -> String {
+    (Locale.preferredLanguages.first?.lowercased().hasPrefix("es") == true) ? "es" : "en"
+}
+
+func readStoredConfig() -> (language: String, loop: Bool, exportDir: String) {
+    var language = "auto"
+    var loop = true
+    var exportDir = defaultExportDir
+    if let data = try? Data(contentsOf: configURL),
+       let obj = try? JSONSerialization.jsonObject(with: data) as? Dict {
+        if let l = obj["language"] as? String, ["auto", "en", "es"].contains(l) { language = l }
+        if let lp = obj["loop"] as? Bool { loop = lp }
+        if let dir = obj["exportDir"] as? String {
+            let trimmed = dir.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { exportDir = (trimmed as NSString).expandingTildeInPath }
+        }
+    }
+    return (language, loop, exportDir)
+}
+
+func effectiveLang(_ language: String? = nil) -> String {
+    let pref = language ?? readStoredConfig().language
+    if pref == "es" || pref == "en" { return pref }
+    return systemLang()
+}
+
+func localized(_ en: String, _ es: String) -> String {
+    effectiveLang() == "es" ? es : en
+}
+
+func buildMenu(lang: String) {
+    let isEs = lang == "es"
+    let menu = NSMenu()
+    let items: [(String, [(String, String, String)])] = [
+        ("Caption Studio", [(isEs ? "Salir de Caption Studio" : "Quit Caption Studio", "q", "terminate:")]),
+        (isEs ? "Edición" : "Edit", [
+            (isEs ? "Deshacer" : "Undo", "z", "undo:"),
+            (isEs ? "Cortar" : "Cut", "x", "cut:"),
+            (isEs ? "Copiar" : "Copy", "c", "copy:"),
+            (isEs ? "Pegar" : "Paste", "v", "paste:"),
+            (isEs ? "Seleccionar todo" : "Select All", "a", "selectAll:")
+        ])
+    ]
+    for (label, commands) in items {
+        let sub = NSMenu(title: label)
+        for (name, key, sel) in commands {
+            sub.addItem(withTitle: name, action: Selector(sel), keyEquivalent: key)
+        }
+        menu.addItem(withTitle: label, action: nil, keyEquivalent: "").submenu = sub
+    }
+    app.mainMenu = menu
+}
+
+struct Failure: LocalizedError {
+    let errorDescription: String?
+    init(_ text:String){errorDescription=text}
+}
+func json(_ obj:Any) throws -> Data {try JSONSerialization.data(withJSONObject:obj)}
+func bridge(_ action:String, _ args:Dict = [:]) throws -> Dict {
+    var payload = args
+    if payload["lang"] == nil { payload["lang"] = effectiveLang() }
+    let job=Process(), input=Pipe(), output=Pipe()
+    job.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/python3")
+    job.arguments=["-B",resources.appendingPathComponent("bridge.py").path,action]
+    job.standardInput=input
+    job.standardOutput=output
+    try job.run()
+    try input.fileHandleForWriting.write(contentsOf:json(payload))
+    input.fileHandleForWriting.closeFile()
+    let bytes=output.fileHandleForReading.readDataToEndOfFile()
+    job.waitUntilExit()
+    guard let d=try JSONSerialization.jsonObject(with:bytes) as? Dict else {
+        throw Failure(localized("Resolve did not respond.", "Resolve no respondió."))
+    }
+    if let e=d["error"] as? String {throw Failure(e)}
+    return d
+}
+
+class AudioSchemeHandler: NSObject, WKURLSchemeHandler {
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url,
+              url.host == "draft" else {
+            urlSchemeTask.didFailWithError(Failure("Invalid audio request."))
+            return
+        }
+        let key = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let allowed = CharacterSet(charactersIn: "0123456789abcdefABCDEF")
+        guard !key.isEmpty, key.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
+            urlSchemeTask.didFailWithError(Failure("Invalid draft key."))
+            return
+        }
+        let wav = root.appendingPathComponent("Drafts/\(key)/preview-v2.wav")
+        guard let data = try? Data(contentsOf: wav) else {
+            urlSchemeTask.didFailWithError(Failure("Missing preview audio."))
+            return
+        }
+        let headers = [
+            "Content-Type": "audio/wav",
+            "Content-Length": "\(data.count)",
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "no-store"
+        ]
+        if let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) {
+            urlSchemeTask.didReceive(resp)
+            urlSchemeTask.didReceive(data)
+            urlSchemeTask.didFinish()
+        } else {
+            urlSchemeTask.didFailWithError(Failure("Could not serve preview audio."))
+        }
+    }
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
+class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+    var win:NSWindow!
+    var web:WKWebView!
+    var meta=Dict(), encoder:Process?, pipe:Pipe?, count=0
+    var movie=root
+    var latest:URL?
+
+    func configPayload() -> Dict {
+        let cfg = readStoredConfig()
+        let sys = systemLang()
+        return [
+            "language": cfg.language,
+            "systemLang": sys,
+            "effectiveLang": effectiveLang(cfg.language),
+            "loop": cfg.loop,
+            "exportDir": cfg.exportDir,
+            "defaultExportDir": defaultExportDir
+        ]
+    }
+
+    func updateConfig(_ patch: Dict) throws -> Dict {
+        var cfg = readStoredConfig()
+        if let l = patch["language"] as? String, ["auto", "en", "es"].contains(l) { cfg.language = l }
+        if let lp = patch["loop"] as? Bool { cfg.loop = lp }
+        if let dir = patch["exportDir"] as? String {
+            let trimmed = dir.trimmingCharacters(in: .whitespacesAndNewlines)
+            cfg.exportDir = trimmed.isEmpty ? defaultExportDir : (trimmed as NSString).expandingTildeInPath
+        }
+        let stored: Dict = ["language": cfg.language, "loop": cfg.loop, "exportDir": cfg.exportDir]
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        try json(stored).write(to: configURL, options: .atomic)
+        let lang = effectiveLang(cfg.language)
+        DispatchQueue.main.async { buildMenu(lang: lang) }
+        return configPayload()
+    }
+
+    func applicationDidFinishLaunching(_ note:Notification){
+        do {
+            try fm.createDirectory(at:root,withIntermediateDirectories:true)
+            buildMenu(lang: effectiveLang())
+            let page=root.appendingPathComponent("studio.html")
+            try Data(contentsOf:resources.appendingPathComponent("studio.html")).write(to:page,options:.atomic)
+            let cfg=WKWebViewConfiguration()
+            cfg.setURLSchemeHandler(AudioSchemeHandler(),forURLScheme:"csaudio")
+            cfg.userContentController.addScriptMessageHandler(self,contentWorld:.page,name:"studio")
+            cfg.mediaTypesRequiringUserActionForPlayback=[]
+            web=WKWebView(frame:.zero,configuration:cfg)
+            web.navigationDelegate=self
+            win=NSWindow(contentRect:NSRect(x:0,y:0,width:960,height:700),styleMask:[.titled,.resizable,.closable,.miniaturizable],backing:.buffered,defer:false)
+            win.title="Caption Studio"
+            win.minSize=NSSize(width:760,height:595)
+            win.appearance=NSAppearance(named:.darkAqua)
+            win.contentView=web
+            win.center()
+            win.makeKeyAndOrderFront(nil)
+            app.activate(ignoringOtherApps:true)
+            web.loadFileURL(page,allowingReadAccessTo:root)
+        }catch{NSAlert(error:error).runModal();app.terminate(nil)}
+    }
+    func webView(_ view:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
+        decisionHandler(action.request.url?.path == root.appendingPathComponent("studio.html").path ? .allow : .cancel)
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
+    func draft()->URL {
+        let uid=(meta["id"] as! [String])[1]
+        return root.appendingPathComponent("Drafts/\(meta["key"]!)/\(uid).json")
+    }
+    func run(_ m:Dict) throws -> Any {
+        if let action = m["action"] as? String {
+            if action == "getConfig" { return configPayload() }
+            if action == "setConfig" { return try updateConfig(m) }
+            if action == "openExportDir" {
+                let raw = (m["path"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let dir = raw.isEmpty ? readStoredConfig().exportDir : (raw as NSString).expandingTildeInPath
+                let url = URL(fileURLWithPath: dir)
+                try? fm.createDirectory(at: url, withIntermediateDirectories: true)
+                DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+                return true
+            }
+            if action == "list" { return try bridge("list") }
+            if action == "reveal", let url = latest {
+                DispatchQueue.main.async{NSWorkspace.shared.activateFileViewerSelecting([url])}
+                return true
+            }
+            if ["marks","load"].contains(action) {
+                meta=try bridge(action,m)
+                let legacy=draft().deletingLastPathComponent().appendingPathComponent("edits.json")
+                if meta["saved"]==nil,let data=try? Data(contentsOf:legacy){meta["saved"]=try? JSONSerialization.jsonObject(with:data)}
+                if let data=try? Data(contentsOf:draft()),let local=try? JSONSerialization.jsonObject(with:data) as? NSDictionary {
+                    meta["pending"] = !local.isEqual(meta["saved"] as? NSDictionary ?? NSDictionary())
+                    meta["saved"]=local
+                }
+                return meta
+            }
+        }
+        guard let w=meta["w"] as? Int,let h=meta["h"] as? Int,let fps=meta["fps"] as? Double,let frames=meta["frames"] as? Int else {
+            throw Failure(localized("Reload your timeline.", "Recarga tu línea de tiempo."))
+        }
+        switch m["action"] as? String {
+        case "export":
+            var info=meta
+            for key in ["words","video","audio","saved"] {info.removeValue(forKey:key)}
+            for key in ["filename","codec","rate"] {info[key]=m[key]}
+            let cfg = readStoredConfig()
+            let chosen = (m["exportDir"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            info["exportDir"] = chosen.isEmpty ? cfg.exportDir : (chosen as NSString).expandingTildeInPath
+            let result=try bridge("export",info)
+            if let file=result["file"] as? String {latest=URL(fileURLWithPath:file)}
+            return result
+        case "save":
+            if let edits=m["edits"] as? Dict {try json(edits).write(to:draft(),options:.atomic)}
+        case "begin":
+            let job=Process(), input=Pipe()
+            let id=UUID().uuidString.prefix(8)
+            movie=root.appendingPathComponent("Captions-\(id).mov")
+            let rate=[23.976:"24000/1001",29.97:"30000/1001",59.94:"60000/1001"][fps] ?? String(fps)
+            job.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/ffmpeg")
+            job.arguments=["-loglevel","error","-f","image2pipe","-framerate",rate,"-vcodec","png","-i","pipe:0","-vf","format=rgba,pad=\(w):\(h):0:\(h/4):color=black@0,format=yuva444p10le","-c:v","prores_ks","-profile:v","4","-alpha_bits","16","-vendor","apl0",movie.path]
+            job.standardInput=input
+            try job.run()
+            encoder=job;pipe=input;count=0
+        case "frame":
+            guard let str=m["png"] as? String,let data=Data(base64Encoded:str),let handle=pipe?.fileHandleForWriting else {
+                throw Failure(localized("Cannot read caption frame.", "No se pudo leer el fotograma del subtítulo."))
+            }
+            try handle.write(contentsOf:data)
+            count+=1
+        case "cancel":
+            pipe?.fileHandleForWriting.closeFile();pipe=nil
+            if encoder?.isRunning==true {encoder?.terminate()}
+            encoder=nil
+        case "finish", "create":
+            if m["action"] as? String == "finish" {
+                guard let job=encoder, count==frames else {
+                    throw Failure(localized("Incomplete overlay.", "Capa de subtítulos incompleta."))
+                }
+                pipe?.fileHandleForWriting.closeFile();pipe=nil
+                job.waitUntilExit();encoder=nil
+                guard job.terminationStatus==0 else {
+                    throw Failure(localized("Video encoding failed. Check free disk space.", "Error al codificar el vídeo. Comprueba el espacio libre en disco."))
+                }
+            }
+            var payload=meta
+            for key in ["words","video","audio","saved"] {payload.removeValue(forKey:key)}
+            if m["action"] as? String == "finish" {payload["movie"]=movie.path}
+            payload["style"]=m["style"]
+            payload["cuts"]=m["cuts"]
+            payload["edits"]=m["edits"]
+            let result=try bridge("apply",payload)
+            for key in ["id","name","record","marked"] {meta[key]=result[key]}
+            return result
+        default:throw Failure(localized("Unknown action.", "Acción desconocida."))
+        }
+        return true
+    }
+    func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage,replyHandler:@escaping (Any?,String?)->Void){
+        guard let m=message.body as? Dict,message.frameInfo.isMainFrame else {replyHandler(nil,"Invalid request");return}
+        if m["action"] as? String == "chooseExportDir" {
+            DispatchQueue.main.async {
+                let panel = NSOpenPanel()
+                panel.canChooseFiles = false
+                panel.canChooseDirectories = true
+                panel.canCreateDirectories = true
+                panel.allowsMultipleSelection = false
+                panel.prompt = localized("Choose", "Elegir")
+                panel.message = localized("Choose where exported Reels will be saved.", "Elige dónde se guardarán los Reels exportados.")
+                let current = readStoredConfig().exportDir
+                panel.directoryURL = URL(fileURLWithPath: current)
+                panel.beginSheetModal(for: self.win) { response in
+                    if response == .OK, let url = panel.url {
+                        do {
+                            let updated = try self.updateConfig(["exportDir": url.path])
+                            replyHandler(updated, nil)
+                        } catch {
+                            replyHandler(nil, error.localizedDescription)
+                        }
+                    } else {
+                        replyHandler(["cancelled": true], nil)
+                    }
+                }
+            }
+            return
+        }
+        queue.async{
+            do{let result=try self.run(m);DispatchQueue.main.async{replyHandler(result,nil)}}
+            catch{let e=error.localizedDescription;DispatchQueue.main.async{replyHandler(nil,e)}}
+        }
+    }
+}
+let delegate=Studio()
+app.delegate=delegate
+app.setActivationPolicy(.regular)
+buildMenu(lang: effectiveLang())
+app.run()

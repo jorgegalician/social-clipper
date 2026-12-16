@@ -1,0 +1,224 @@
+"""Frame a two-person, fixed wide shot from Apple Vision lip landmarks and local audio features."""
+from itertools import groupby
+from pathlib import Path
+from statistics import median, pstdev
+import json, math, subprocess
+
+def coverage(rows, centers, frames, fps, sample_rate=10.0):
+    """Use the occupied seat when the opposite crop has no face for over 1.2 seconds."""
+    def occupied(row):
+        hits = [any(abs(face[0] - x) < .13 for face in row) for x in centers]
+        return hits.index(True) if sum(hits) == 1 else None
+    min_run = max(1, round(sample_rate * 1.2))
+    runs = []
+    pos = 0
+    for side, group in groupby(map(occupied, rows)):
+        stop = pos + sum(1 for _ in group)
+        if side is not None and stop - pos >= min_run:
+            a = round(pos * fps / sample_rate)
+            b = min(frames, round(stop * fps / sample_rate))
+            if a < b:
+                runs.append([a, b, side])
+        pos = stop
+    return runs
+
+def _pearson(xs, ys):
+    n = len(xs)
+    if n < 4:
+        return 0.0
+    mx = sum(xs) / n
+    my = sum(ys) / n
+    num = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    dx = sum((x - mx) ** 2 for x in xs)
+    dy = sum((y - my) ** 2 for y in ys)
+    if dx <= 1e-12 or dy <= 1e-12:
+        return 0.0
+    return num / math.sqrt(dx * dy)
+
+def _boundary_times(words):
+    out = []
+    for a, b in zip(words, words[1:]):
+        gap = b[0] - a[1]
+        if a[2].endswith(('.', '?', '!', '…')) or gap >= 0.22 or (a[2].endswith(',') and gap >= 0.12):
+            out.append(b[0])
+    return out
+
+def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
+    # Use robust seat centers rather than chasing small head movements.
+    seats = [[max((f for f in row if (f[0] >= .5) == side), key=lambda f: f[3], default=None)
+              for row in rows] for side in (0, 1)]
+    visible = [[f[0] for f in seat if f] for seat in seats]
+    reliable = all(len(xs) >= max(4, len(rows) * .15) for xs in visible)
+    centers = [round(median(xs), 4) if xs else fallback for xs, fallback in zip(visible, (.32, .68))]
+
+    n = len(rows)
+    if not n:
+        return dict(centers=centers, reliable=False, shots=[[0, 0]], coverage=[])
+
+    # Mouth aspect ratio (or raw lip height when width is omitted in legacy/test data).
+    def mouth(f):
+        if not f:
+            return None
+        if len(f) > 4 and f[4] > 0:
+            ow = max(0.12, f[4])
+            return (f[1] / ow, f[2] / ow)
+        return (f[1], f[2])
+
+    m = [[mouth(f) for f in seat] for seat in seats]
+    energies = [a[0] for a in audio] if audio and len(audio) >= n else None
+    has_audio = bool(energies)
+    e_thr = sorted(energies)[int(n * 0.30)] if has_audio else -99.0
+
+    # Short ~0.45s window for snappy lip velocity + variance without smearing short turns.
+    half = max(2, round(sample_rate * 0.22))
+    corr_half = max(3, round(sample_rate * 0.38))
+    vis = [[0.0] * n, [0.0] * n]
+
+    for i in range(n):
+        lo = max(0, i - half)
+        hi = min(n, i + half + 1)
+        win_len = hi - lo
+        for s in (0, 1):
+            win = m[s][lo:hi]
+            seen = [x for x in win if x is not None]
+            if len(seen) < 2:
+                continue
+            diffs = [abs(win[k][0] - win[k - 1][0]) + 0.35 * abs(win[k][1] - win[k - 1][1])
+                     for k in range(1, len(win)) if win[k] is not None and win[k - 1] is not None]
+            vel = sum(diffs) / len(diffs) if diffs else 0.0
+            sd = pstdev(x[0] for x in seen) + 0.35 * pstdev(x[1] for x in seen)
+            raw = 0.65 * vel + 0.35 * sd
+            cov = min(1.0, len(seen) / max(1.0, 0.60 * win_len))
+            val = raw * cov
+            if has_audio and energies[i] >= e_thr:
+                clo = max(0, i - corr_half)
+                chi = min(n, i + corr_half + 1)
+                pairs = [(m[s][k][0], energies[k]) for k in range(clo, chi) if m[s][k] is not None]
+                if len(pairs) >= 4:
+                    c = _pearson([p[0] for p in pairs], [p[1] for p in pairs])
+                    if c > 0:
+                        val *= (1.0 + 0.40 * c)
+            vis[s][i] = val
+
+    # Joint soft scale (no flat ceiling that collapses active speakers together).
+    nz = sorted(x for x in vis[0] + vis[1] if x > 0)
+    scale = nz[int(len(nz) * 0.85)] if nz else 0.02
+    eps = max(1e-4, scale * 0.22)
+    vscore = [(vis[1][i] - vis[0][i]) / (eps + vis[0][i] + vis[1][i]) for i in range(n)]
+
+    # Self-supervised per-clip MFCC voice model trained on high-confidence visual anchor ticks.
+    ascore = [0.0] * n
+    aud_sep = 0.0
+    if has_audio and len(audio[0]) > 1:
+        anchors = [[], []]
+        for i in range(n):
+            if energies[i] < e_thr or seats[0][i] is None or seats[1][i] is None:
+                continue
+            if vscore[i] < -0.35:
+                anchors[0].append(audio[i][1:])
+            elif vscore[i] > 0.35:
+                anchors[1].append(audio[i][1:])
+        if len(anchors[0]) >= 8 and len(anchors[1]) >= 8:
+            dim = len(anchors[0][0])
+            mu0 = [sum(v[d] for v in anchors[0]) / len(anchors[0]) for d in range(dim)]
+            mu1 = [sum(v[d] for v in anchors[1]) / len(anchors[1]) for d in range(dim)]
+            var = [max(0.25, 0.5 * (sum((v[d] - mu0[d]) ** 2 for v in anchors[0]) / len(anchors[0]) +
+                                    sum((v[d] - mu1[d]) ** 2 for v in anchors[1]) / len(anchors[1])))
+                   for d in range(dim)]
+            aud_sep = math.sqrt(sum((mu1[d] - mu0[d]) ** 2 / var[d] for d in range(dim)))
+            if aud_sep >= 0.45:
+                raw_a = [0.0] * n
+                for i in range(n):
+                    if energies[i] >= e_thr:
+                        x = audio[i][1:]
+                        llr = sum(((x[d] - mu0[d]) ** 2 - (x[d] - mu1[d]) ** 2) / (2.0 * var[d]) for d in range(dim))
+                        raw_a[i] = math.tanh(llr / 3.5)
+                rad = max(1, round(sample_rate * 0.13))
+                ascore = [sum(raw_a[max(0, i - rad):min(n, i + rad + 1)]) /
+                          max(1, min(n, i + rad + 1) - max(0, i - rad)) for i in range(n)]
+
+    # Fuse visual + audio scores per tick.
+    base_aud_w = min(0.42, 0.30 * aud_sep) if aud_sep >= 0.45 else 0.0
+    scores = []
+    for i in range(n):
+        t = i / sample_rate
+        in_speech = (not words) or any(w[0] - 0.18 <= t <= w[1] + 0.18 for w in words)
+        if not in_speech:
+            scores.append(0.0)
+            continue
+        both_seen = seats[0][i] is not None and seats[1][i] is not None
+        if base_aud_w > 0:
+            w_a = base_aud_w if both_seen else min(0.75, base_aud_w * 1.7)
+            s = (1.0 - w_a) * vscore[i] + w_a * ascore[i]
+        else:
+            s = vscore[i]
+        scores.append(s)
+
+    # Natural turn boundaries make switching cheap right between utterances, expensive mid-phrase.
+    boundaries = _boundary_times(words)
+    boundary_ticks = set()
+    for bt in boundaries:
+        tick = round(bt * sample_rate)
+        for off in (-1, 0, 1):
+            if 0 <= tick + off < n:
+                boundary_ticks.add(tick + off)
+
+    rate_scale = sample_rate / 15.0
+    pen_boundary = 0.70 * rate_scale
+    pen_mid = 3.20 * rate_scale
+
+    paths = [(0.0, []), (0.0, [])]
+    for i, s in enumerate(scores):
+        pen = pen_boundary if i in boundary_ticks else pen_mid
+        def step(side):
+            stay, turn = paths[side], paths[1 - side]
+            gain = s if side else -s
+            if turn[0] - pen > stay[0]:
+                return turn[0] - pen + gain, turn[1] + [(i, side)]
+            return stay[0] + gain, stay[1]
+        paths = [step(0), step(1)]
+
+    side = int(paths[1][0] > paths[0][0])
+    cuts = paths[side][1]
+    first = cuts[0][1] ^ 1 if cuts else side
+    shots = [[0, first]]
+    min_shot = max(1, round(fps * 0.60))
+    min_tail = max(1, round(fps * 0.55))
+
+    for tick, which in cuts:
+        seconds = tick / sample_rate
+        near = min((w[0] for w in words), key=lambda x: abs(x - seconds), default=seconds)
+        reply = min(boundaries, key=lambda x: abs(x - seconds), default=None)
+        target = near if abs(near - seconds) < 0.25 else seconds
+        if reply is not None and -0.40 <= seconds - reply <= 0.85:
+            target = reply
+        frame = round(target * fps)
+        if frame - shots[-1][0] >= min_shot and frames - frame >= min_tail and shots[-1][1] != which:
+            shots.append([frame, which])
+
+    return dict(
+        centers=centers,
+        reliable=reliable,
+        shots=shots,
+        coverage=coverage(rows, centers, frames, fps, sample_rate),
+    )
+
+def analyze(video, d):
+    cache = video.with_name('motion-v2.json')
+    if not cache.exists():
+        helper = Path(__file__).with_name('faces')
+        raw = subprocess.check_output([str(helper), str(video)], timeout=240)
+        parsed = json.loads(raw)
+        cache.write_bytes(raw)
+    else:
+        parsed = json.loads(cache.read_bytes())
+    if isinstance(parsed, dict):
+        return detect(
+            parsed.get('faces', []),
+            d['frames'],
+            d['fps'],
+            d['words'],
+            sample_rate=float(parsed.get('rate', 15.0)),
+            audio=parsed.get('audio'),
+        )
+    return detect(parsed, d['frames'], d['fps'], d['words'])
