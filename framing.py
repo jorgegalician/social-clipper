@@ -48,12 +48,14 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
     seats = [[max((f for f in row if (f[0] >= .5) == side), key=lambda f: f[3], default=None)
               for row in rows] for side in (0, 1)]
     visible = [[f[0] for f in seat if f] for seat in seats]
+    visible_y = [[f[5] for f in seat if f and len(f) > 5] for seat in seats]
     reliable = all(len(xs) >= max(4, len(rows) * .15) for xs in visible)
     centers = [round(median(xs), 4) if xs else fallback for xs, fallback in zip(visible, (.32, .68))]
+    face_y = [round(median(ys), 4) if ys else 0.28 for ys in visible_y]
 
     n = len(rows)
     if not n:
-        return dict(centers=centers, reliable=False, shots=[[0, 0]], coverage=[])
+        return dict(centers=centers, faceY=face_y, reliable=False, shots=[[0, 0]], splitShots=[[0, 0]], coverage=[])
 
     # Mouth aspect ratio (or raw lip height when width is omitted in legacy/test data).
     def mouth(f):
@@ -258,6 +260,7 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
 
     return dict(
         centers=centers,
+        faceY=face_y,
         reliable=reliable,
         shots=shots,
         splitShots=split_shots,
@@ -265,7 +268,7 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
     )
 
 def analyze(video, d):
-    cache = video.with_name('motion-v2.json')
+    cache = video.with_name('motion-v3.json')
     if not cache.exists():
         helper = Path(__file__).with_name('faces')
         raw = subprocess.check_output([str(helper), str(video)], timeout=240)

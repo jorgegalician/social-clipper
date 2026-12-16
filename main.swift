@@ -14,22 +14,24 @@ func systemLang() -> String {
     (Locale.preferredLanguages.first?.lowercased().hasPrefix("es") == true) ? "es" : "en"
 }
 
-func readStoredConfig() -> (language: String, loop: Bool, exportDir: String, allowSplit: Bool) {
+func readStoredConfig() -> (language: String, loop: Bool, exportDir: String, allowSplit: Bool, splitZoom: Double) {
     var language = "auto"
     var loop = true
     var exportDir = defaultExportDir
     var allowSplit = true
+    var splitZoom = 0.68
     if let data = try? Data(contentsOf: configURL),
        let obj = try? JSONSerialization.jsonObject(with: data) as? Dict {
         if let l = obj["language"] as? String, ["auto", "en", "es"].contains(l) { language = l }
         if let lp = obj["loop"] as? Bool { loop = lp }
         if let sp = obj["allowSplit"] as? Bool { allowSplit = sp }
+        if let sz = obj["splitZoom"] as? Double { splitZoom = max(0.55, min(1.15, sz)) }
         if let dir = obj["exportDir"] as? String {
             let trimmed = dir.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { exportDir = (trimmed as NSString).expandingTildeInPath }
         }
     }
-    return (language, loop, exportDir, allowSplit)
+    return (language, loop, exportDir, allowSplit, splitZoom)
 }
 
 func effectiveLang(_ language: String? = nil) -> String {
@@ -141,6 +143,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             "effectiveLang": effectiveLang(cfg.language),
             "loop": cfg.loop,
             "allowSplit": cfg.allowSplit,
+            "splitZoom": cfg.splitZoom,
             "exportDir": cfg.exportDir,
             "defaultExportDir": defaultExportDir
         ]
@@ -151,11 +154,13 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
         if let l = patch["language"] as? String, ["auto", "en", "es"].contains(l) { cfg.language = l }
         if let lp = patch["loop"] as? Bool { cfg.loop = lp }
         if let sp = patch["allowSplit"] as? Bool { cfg.allowSplit = sp }
+        if let sz = patch["splitZoom"] as? Double { cfg.splitZoom = max(0.55, min(1.15, sz)) }
+        else if let szi = patch["splitZoom"] as? Int { cfg.splitZoom = max(0.55, min(1.15, Double(szi))) }
         if let dir = patch["exportDir"] as? String {
             let trimmed = dir.trimmingCharacters(in: .whitespacesAndNewlines)
             cfg.exportDir = trimmed.isEmpty ? defaultExportDir : (trimmed as NSString).expandingTildeInPath
         }
-        let stored: Dict = ["language": cfg.language, "loop": cfg.loop, "allowSplit": cfg.allowSplit, "exportDir": cfg.exportDir]
+        let stored: Dict = ["language": cfg.language, "loop": cfg.loop, "allowSplit": cfg.allowSplit, "splitZoom": cfg.splitZoom, "exportDir": cfg.exportDir]
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         try json(stored).write(to: configURL, options: .atomic)
         let lang = effectiveLang(cfg.language)

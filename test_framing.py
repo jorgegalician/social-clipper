@@ -54,3 +54,7 @@ class FramingTests(unittest.TestCase):
         plan=detect(rows,144,24,words,sample_rate=15.0)
         self.assertIn(2,[s[1] for s in plan['splitShots']])
         self.assertNotIn(2,[s[1] for s in plan['shots']])
+    def test_face_vertical_centers_extracted(self):
+        rows=[[[.31,.02,.12,.1,.30,.24],[.69,.02,.12,.1,.30,.31]]]*20
+        plan=detect(rows,48,24,[[0,2,'Hi']],sample_rate=15.0)
+        self.assertEqual(plan['faceY'],[0.24,0.31])

@@ -232,12 +232,17 @@ def crop(clip,center,width):
     require(clip.SetProperty('Scaling',r.SCALE_FILL) and clip.SetProperty('Pan',(0.5-center)*width),
             'Resolve could not set the shot position.')
 
-def crop_split(clip,center,w,h,sw,sh,is_top):
-    zoom=0.62
+def crop_split(clip,center,w,h,sw,sh,is_top,zoom=0.68,face_y=0.28):
+    zoom=max(0.55,min(1.25,float(zoom)))
     rend_h=h*zoom
     half_h=rend_h/2.0
-    top_margin=rend_h*0.03
+    vis_h=1.0/(2.0*zoom)
+    src_top=max(0.0,min(1.0-vis_h,float(face_y)-0.42*vis_h))
+    top_margin=src_top*rend_h
     scale_factor=(sw/sh)/(w/h)
+    vis_w=1.0/(scale_factor*zoom)
+    half_w=min(0.5,vis_w/2.0)
+    eff_center=max(half_w,min(1.0-half_w,float(center)))
     if is_top:
         tilt=(h/2.0+top_margin)-half_h
         cb=max(0.0,(half_h-tilt)/(zoom*scale_factor))
@@ -245,15 +250,18 @@ def crop_split(clip,center,w,h,sw,sh,is_top):
         tilt=top_margin-half_h
         cb=0.0
     ok=(clip.SetProperty('Scaling',r.SCALE_FILL) and clip.SetProperty('ZoomX',zoom) and clip.SetProperty('ZoomY',zoom)
-        and clip.SetProperty('Pan',(0.5-center)*w*zoom) and clip.SetProperty('Tilt',tilt)
+        and clip.SetProperty('Pan',(0.5-eff_center)*w*zoom) and clip.SetProperty('Tilt',tilt)
         and clip.SetProperty('CropTop',0.0) and clip.SetProperty('CropBottom',cb))
     require(ok,'Resolve could not set the split-screen position.')
 
 def valid_cut(s):
     if not isinstance(s,list) or len(s)<2 or not isinstance(s[0],int):return False
     if len(s)==2 and isinstance(s[1],(int,float)):return 0<=s[1]<=1
-    if len(s)==4 and s[1]=='split' and isinstance(s[2],(int,float)) and isinstance(s[3],(int,float)):
-        return 0<=s[2]<=1 and 0<=s[3]<=1
+    if len(s) in (4,5,7) and s[1]=='split' and all(isinstance(v,(int,float)) for v in s[2:]):
+        if not (0<=s[2]<=1 and 0<=s[3]<=1):return False
+        if len(s)>=5 and not (0.5<=s[4]<=1.3):return False
+        if len(s)==7 and not (0<=s[5]<=1 and 0<=s[6]<=1):return False
+        return True
     return False
 
 def track(new,label):
@@ -303,9 +311,12 @@ def apply(d):
             start=s[0]
             item=place(new,source,record+start,cur['start']+start*ratio,end-start,ratio,n)
             if s[1]=='split':
-                crop_split(item,s[3],cur['w'],cur['h'],sw,sh,False)
+                sz=s[4] if len(s)>=5 else 0.68
+                fy_top=s[5] if len(s)==7 else 0.28
+                fy_bot=s[6] if len(s)==7 else 0.28
+                crop_split(item,s[3],cur['w'],cur['h'],sw,sh,False,sz,fy_bot)
                 top_item=place(new,source,record+start,cur['start']+start*ratio,end-start,ratio,n_top)
-                crop_split(top_item,s[2],cur['w'],cur['h'],sw,sh,True)
+                crop_split(top_item,s[2],cur['w'],cur['h'],sw,sh,True,sz,fy_top)
             else:
                 crop(item,s[1],cur['w'])
         actual=sorted(new.GetItemListInTrack('video',n),key=lambda x:x.GetStart())

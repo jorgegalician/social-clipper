@@ -16,6 +16,9 @@
 .zoom-group{margin-left:auto;display:flex;background:#2b2836;border-radius:7px;padding:2px;gap:2px}
 .zoom-group button{background:none;font-size:11px;padding:4px 8px;border-radius:5px;color:var(--dim)}
 .zoom-group button[aria-pressed=true]{background:#4d4563;color:#fff}
+.split-zoom-row{display:flex;align-items:center;gap:10px;background:#282534;border:1px solid #3f3a4f;border-radius:8px;padding:7px 12px;font-size:12px;color:var(--dim)}
+.split-zoom-row input{flex:1;min-width:80px}
+.split-zoom-row output{min-width:42px;text-align:right;color:#f0ebff;font-weight:600;font-variant-numeric:tabular-nums}
 
 #tlWrap{position:relative;background:#17161e;border:1px solid #3c384a;border-radius:10px;padding:8px 10px 10px;user-select:none;-webkit-user-select:none}
 #tlScroll{overflow-x:auto;overflow-y:hidden;padding-bottom:4px;scrollbar-gutter:stable}
@@ -132,6 +135,7 @@
 <div class="zoom-group" role="group" aria-label="Timeline zoom"><button type="button" data-zoom="1" aria-pressed="true">Fit</button><button type="button" data-zoom="2" aria-pressed="false">2×</button><button type="button" data-zoom="4" aria-pressed="false">4×</button></div>
 </div>
 <div id="tlWrap"><div id="tlScroll"><div id="tlTrack"><div id="tlRuler"></div><div id="tlShots"></div><div id="tlSpeech"></div><div id="tlPlayhead"></div></div></div></div>
+<div class="split-zoom-row" id="splitZoomRow"><label id="splitZoomLabel" for="splitZoom">Split zoom</label><input id="splitZoom" type="range" min="0.55" max="1.15" step="0.01" value="0.68"><output id="splitZoomVal">124%</output></div>
 <div id="shotInspector"></div>
 <p id="confidence"></p>
 <p id="framingHelp"></p>
@@ -191,6 +195,7 @@ const STRINGS={
   captionAria:'Caption {n}',
   follow:'Follow the speaker',
   allowSplit:'Split screen (both)',
+  splitZoom:'Split zoom',
   confReliable:'Two seats detected. Drag the handles between blocks to fine-tune crossovers.',
   confUnreliable:'Two seats were hard to detect. Check the crops before enabling Follow.',
   confCoverage:'One seat disappears in parts of this clip. The preview and Reel show the visible host there.',
@@ -198,7 +203,7 @@ const STRINGS={
   shots:'Shots',left:'Left',right:'Right',splitMode:'Split ⬓',splitShort:'Split',
   shotLabel:'Shot {n}',jumpTo:'Jump here',splitThisShot:'Split shot',
   startCut:'Start cut',remove:'Remove cut',preview:'Preview cut',
-  framingHelp:'Drag handles between shots to stretch one and shrink the next. Click the ruler to scrub, or double-click a shot to split it.',
+  framingHelp:'Drag handles between shots to adjust crossovers. Pinch to zoom the timeline, press Space to play/pause, or double-click a shot to split it.',
   moveBetweenCuts:'Move the playhead inside a shot to add a cut.',
   shotTooShort:'This shot is too short to split further.',
   deliveryHeading:'Export from Resolve',fileName:'File name',fileNamePlaceholder:'Use timeline name',
@@ -240,6 +245,7 @@ const STRINGS={
   captionAria:'Subtítulo {n}',
   follow:'Seguir a quien habla',
   allowSplit:'Pantalla dividida (ambas)',
+  splitZoom:'Zoom doble',
   confReliable:'Dos asientos detectados. Arrastra los tiradores entre bloques para ajustar cada cambio.',
   confUnreliable:'Costó detectar dos asientos. Revisa los encuadres antes de seguir.',
   confCoverage:'Uno de los asientos desaparece en partes del clip. La vista previa y el Reel mostrarán a la persona visible.',
@@ -247,7 +253,7 @@ const STRINGS={
   shots:'Planos',left:'Izquierda',right:'Derecha',splitMode:'Doble ⬓',splitShort:'Doble',
   shotLabel:'Plano {n}',jumpTo:'Ir aquí',splitThisShot:'Dividir plano',
   startCut:'Corte inicial',remove:'Quitar corte',preview:'Previsualizar',
-  framingHelp:'Arrastra los tiradores entre planos para estirar uno y acortar el siguiente. Haz clic en la regla para mover el cabezal o doble clic en un plano para dividirlo.',
+  framingHelp:'Arrastra los tiradores entre planos para ajustar los cambios. Pellizca para hacer zoom en el timeline, pulsa Espacio para reproducir/pausar o doble clic para dividir.',
   moveBetweenCuts:'Coloca el cabezal dentro de un plano para añadir un corte.',
   shotTooShort:'Este plano es demasiado corto para dividirlo más.',
   deliveryHeading:'Exportar desde Resolve',fileName:'Nombre',fileNamePlaceholder:'Usar nombre de la línea de tiempo',
@@ -268,7 +274,7 @@ const STRINGS={
  }
 };
 
-let config={language:'auto',systemLang:'en',effectiveLang:'en',loop:true,allowSplit:true,exportDir:'',defaultExportDir:''};
+let config={language:'auto',systemLang:'en',effectiveLang:'en',loop:true,allowSplit:true,splitZoom:0.68,exportDir:'',defaultExportDir:''};
 let activeLang='en',lastStatus={key:'connecting',vars:null,text:null,bad:false};
 let d,groups=[],index=0,filter=0,busy=false,cancelled=false,dirty=false;
 
@@ -350,6 +356,7 @@ function applyLanguage(){
  $('#intro').innerHTML=tr('introHtml');
  $('#followLabel').textContent=tr('follow');
  $('#allowSplitLabel').textContent=tr('allowSplit');
+ $('#splitZoomLabel').textContent=tr('splitZoom');
  $('#leg0 b').textContent=tr('left');
  $('#leg1 b').textContent=tr('right');
  $('#leg2 b').textContent=tr('splitShort');
@@ -395,7 +402,17 @@ function closeSettings(){$('#settingsModal').hidden=true}
 $('#settingsBtn').onclick=openSettings;
 $('#closeSettings').onclick=closeSettings;
 $('#settingsModal').onclick=e=>{if(e.target===$('#settingsModal'))closeSettings()};
-window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#settingsModal').hidden)closeSettings()});
+window.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!$('#settingsModal').hidden){closeSettings();return}
+ if((e.code==='Space'||e.key===' ')&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&$('#settingsModal').hidden&&d&&!busy){
+  const el=document.activeElement,tag=el?.tagName;
+  const textInput=tag==='TEXTAREA'||el?.isContentEditable||(tag==='INPUT'&&!['range','checkbox','radio','button','color'].includes(el.type));
+  if(textInput||tag==='SELECT')return;
+  e.preventDefault();
+  if(playing)pausePlayer();
+  else playFrom(playhead>=clipDur()-.05?0:playhead)
+ }
+});
 
 async function updateConfig(patch){
  try{
@@ -653,8 +670,13 @@ async function playFrom(fromTime,stopAt=null){
  rafId=requestAnimationFrame(tick)
 }
 
-let shots=[],follow=false,allowSplit=true,selectedShot=0,tlZoom=1;
+let shots=[],follow=false,allowSplit=true,splitZoom=0.68,selectedShot=0,tlZoom=1,lastRulerStep=0;
 let previewEnd=null;
+function updateSplitZoomUI(){
+ $('#splitZoom').value=splitZoom.toFixed(2);
+ $('#splitZoomVal').textContent=Math.round((splitZoom/0.55)*100)+'%';
+ $('#splitZoomRow').hidden=!allowSplit
+}
 function limits(i){
  return [shots[i-1][0]+1,(shots[i+1]?.[0]??d.frames)-1]
 }
@@ -674,7 +696,10 @@ function shotIndex(){return Math.max(0,shots.findLastIndex(s=>s[0]<=currentFrame
 function resolvedModeAt(frame,side){
  const safe=d.coverage?.find(([start,end])=>frame>=start&&frame<end);
  if(safe)return {kind:'single',center:d.centers[safe[2]]};
- if(side===2&&allowSplit)return {kind:'split',top:d.centers[0],bottom:d.centers[1]};
+ if(side===2&&allowSplit){
+  const fy=d.faceY||[0.28,0.28];
+  return {kind:'split',top:d.centers[0],bottom:d.centers[1],zoom:splitZoom,faceYTop:fy[0],faceYBot:fy[1]}
+ }
  return {kind:'single',center:d.centers[side===2?0:side]}
 }
 function sameCut(a,b){
@@ -690,7 +715,7 @@ function cuts(){
  for(const f of [...times].sort((a,b)=>a-b)){
   const side=follow?shots.findLast(s=>s[0]<=f)[1]:shots[0][1];
   const m=resolvedModeAt(f,side);
-  const entry=m.kind==='split'?[f,'split',m.top,m.bottom]:[f,m.center];
+  const entry=m.kind==='split'?[f,'split',m.top,m.bottom,m.zoom,m.faceYTop,m.faceYBot]:[f,m.center];
   if(!result.length||!sameCut(result.at(-1),entry))result.push(entry)
  }
  return result
@@ -792,23 +817,49 @@ function renderInspector(){
   box.append(nudge)
  }
 }
+function renderRuler(force=false){
+ if(!d)return;
+ const dur=clipDur();
+ const stepS=dur/tlZoom>45?10:dur/tlZoom>20?5:dur/tlZoom>8?2:dur/tlZoom>3?1:0.5;
+ if(!force&&stepS===lastRulerStep)return;
+ lastRulerStep=stepS;
+ const ruler=$('#tlRuler');ruler.replaceChildren();
+ for(let t=0;t<=dur+0.001;t+=stepS){
+  const tick=document.createElement('span');tick.className='tl-tick';
+  tick.style.left=Math.min(99.5,(t/dur)*100)+'%';
+  tick.textContent=stepS<1?t.toFixed(1)+'s':fmt(t);
+  ruler.append(tick)
+ }
+}
+function setTimelineZoom(nextZoom,anchorClientX=null){
+ if(!d)return;
+ const scroll=$('#tlScroll'),track=$('#tlTrack');
+ const clamped=Math.max(1,Math.min(8,nextZoom));
+ const rect=scroll.getBoundingClientRect();
+ const viewX=anchorClientX!==null?(anchorClientX-rect.left):(rect.width*(playhead/clipDur()));
+ const oldW=Math.max(1,track.offsetWidth);
+ const frac=Math.max(0,Math.min(1,(scroll.scrollLeft+viewX)/oldW));
+ tlZoom=clamped;
+ track.style.width=(tlZoom*100)+'%';
+ renderRuler(false);
+ const newW=track.offsetWidth;
+ scroll.scrollLeft=Math.max(0,frac*newW-viewX);
+ for(const b of document.querySelectorAll('.zoom-group button')){
+  const z=+b.dataset.zoom;
+  b.setAttribute('aria-pressed',Math.abs(tlZoom-z)<0.15)
+ }
+ updatePlayheadUI()
+}
 function renderShots(){
  if(!d)return;
  $('#follow').checked=follow;
  $('#allowSplit').checked=allowSplit;
  $('#leg2').hidden=!allowSplit;
+ updateSplitZoomUI();
  $('#confidence').textContent=tr(d.coverage?.length?'confCoverage':d.reliable?'confReliable':'confUnreliable');
  $('#tlTrack').style.width=(tlZoom*100)+'%';
  const dur=clipDur();
- // Ruler ticks
- const ruler=$('#tlRuler');ruler.replaceChildren();
- const stepS=dur/tlZoom>45?10:dur/tlZoom>20?5:dur/tlZoom>8?2:1;
- for(let t=0;t<=dur+0.01;t+=stepS){
-  const tick=document.createElement('span');tick.className='tl-tick';
-  tick.style.left=Math.min(99.5,(t/dur)*100)+'%';
-  tick.textContent=fmt(t);
-  ruler.append(tick)
- }
+ renderRuler(true);
  // Speech word blocks
  const speech=$('#tlSpeech');speech.replaceChildren();
  for(const w of d.words||[]){
@@ -891,12 +942,36 @@ $('#tlRuler').onpointerdown=e=>{
  $('#tlRuler').onpointerup=$('#tlRuler').onpointercancel=()=>{$('#tlRuler').onpointermove=null}
 };
 for(const b of document.querySelectorAll('.zoom-group button')){
- b.onclick=()=>{
-  tlZoom=+b.dataset.zoom;
-  for(const x of document.querySelectorAll('.zoom-group button'))x.setAttribute('aria-pressed',x===b);
-  renderShots()
- }
+ b.onclick=()=>setTimelineZoom(+b.dataset.zoom)
 }
+let pinchBaseZoom=1,pinchX=null,inGesture=false;
+$('#tlWrap').addEventListener('wheel',e=>{
+ if(!d||!e.ctrlKey)return;
+ e.preventDefault();
+ if(inGesture)return;
+ const factor=Math.exp(-e.deltaY*0.012);
+ setTimelineZoom(tlZoom*factor,e.clientX)
+},{passive:false});
+$('#tlWrap').addEventListener('gesturestart',e=>{
+ if(!d)return;
+ e.preventDefault();inGesture=true;pinchBaseZoom=tlZoom;pinchX=e.clientX??null
+});
+$('#tlWrap').addEventListener('gesturechange',e=>{
+ if(!d)return;
+ e.preventDefault();
+ setTimelineZoom(pinchBaseZoom*(e.scale||1),e.clientX??pinchX)
+});
+$('#tlWrap').addEventListener('gestureend',e=>{inGesture=false;if(d)e.preventDefault()});
+$('#splitZoom').oninput=()=>{
+ splitZoom=+$('#splitZoom').value;
+ updateSplitZoomUI();
+ redraw()
+};
+$('#splitZoom').onchange=()=>{
+ splitZoom=+$('#splitZoom').value;
+ updateConfig({splitZoom});
+ save()
+};
 function highlight(){updatePlayheadUI()}
 function changeShots(){renderShots();redraw();save()}
 $('#follow').onchange=e=>{follow=e.target.checked;changeShots()};
@@ -925,13 +1000,16 @@ function redraw(){
   const ctx=film.getContext('2d');
   const mode=follow||d.marked?resolvedModeAt(currentFrame(),shots[follow?shotIndex():0][1]):{kind:'single',center:.5-d.pan/d.w};
   if(mode.kind==='split'){
-   const zoom=0.62,srcH=activeV.videoHeight/(2*zoom),srcY=activeV.videoHeight*0.03;
+   const zoom=mode.zoom||0.68,visH=1/(2*zoom);
+   const srcH=activeV.videoHeight*visH;
+   const srcYTop=activeV.videoHeight*Math.max(0,Math.min(1-visH,(mode.faceYTop??0.28)-0.42*visH));
+   const srcYBot=activeV.videoHeight*Math.max(0,Math.min(1-visH,(mode.faceYBot??0.28)-0.42*visH));
    const srcW=Math.min(activeV.videoWidth,srcH*(d.w/(d.h/2)));
    const halfH=Math.round(film.height/2);
    const leftTop=Math.max(0,Math.min(activeV.videoWidth-srcW,mode.top*activeV.videoWidth-srcW/2));
    const leftBot=Math.max(0,Math.min(activeV.videoWidth-srcW,mode.bottom*activeV.videoWidth-srcW/2));
-   ctx.drawImage(activeV,leftTop,srcY,srcW,srcH,0,0,film.width,halfH);
-   ctx.drawImage(activeV,leftBot,srcY,srcW,srcH,0,halfH,film.width,film.height-halfH)
+   ctx.drawImage(activeV,leftTop,srcYTop,srcW,srcH,0,0,film.width,halfH);
+   ctx.drawImage(activeV,leftBot,srcYBot,srcW,srcH,0,halfH,film.width,film.height-halfH)
   }else{
    const height=activeV.videoHeight,width=height*d.w/d.h;
    const left=Math.max(0,Math.min(activeV.videoWidth-width,mode.center*activeV.videoWidth-width/2));
@@ -972,7 +1050,7 @@ function transcript(){
   input.oninput=()=>{g.text=input.value;redraw();save()};div.append(b,input);$('#lines').append(div)
  })
 }
-function edits(){return {groups,index,shots,follow,allowSplit,captions:$('#captions').checked,size:$('#size').value,pos:$('#pos').value,color:$('#color').value}}
+function edits(){return {groups,index,shots,follow,allowSplit,splitZoom,captions:$('#captions').checked,size:$('#size').value,pos:$('#pos').value,color:$('#color').value}}
 async function save(){
  if(!d)return;
  dirty=true;exportState();try{await send('save',{edits:edits()})}
@@ -1020,6 +1098,7 @@ async function load(action="load",uid=null){
   d=await send(action,{uid:uid||$('#source').value,project});dirty=!!d.pending;$('#filename').value='';$('#auto').checked=false;
   $('#intro').hidden=true;$('nav').hidden=false;
   allowSplit=d.saved?.allowSplit??(config.allowSplit!==false);
+  splitZoom=Math.max(0.55,Math.min(1.15,Number(d.saved?.splitZoom??config.splitZoom??0.68)||0.68));
   const autoShots=allowSplit&&d.splitShots?d.splitShots:d.shots;
   shots=structuredClone(d.saved?.shots||autoShots);follow=d.saved?.follow??(d.marked&&d.reliable);
   selectedShot=0;
@@ -1073,7 +1152,9 @@ $('#apply').onclick=apply;
 async function init(){
  try{config=await send('getConfig')}catch(_){}
  allowSplit=config.allowSplit!==false;
+ splitZoom=Math.max(0.55,Math.min(1.15,Number(config.splitZoom??0.68)||0.68));
  $('#allowSplit').checked=allowSplit;
+ updateSplitZoomUI();
  applyLanguage();
  await load()
 }

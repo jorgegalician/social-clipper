@@ -189,7 +189,7 @@ while let buffer = output.copyNextSampleBuffer() {
             let (_, innerH) = span(inner)
             let (outerW, outerH) = span(outer)
             func r4(_ v: Double) -> Double { (v * 10000.0).rounded() / 10000.0 }
-            row.append([r4(Double(b.midX)), r4(innerH), r4(outerH), r4(Double(b.width)), r4(outerW)])
+            row.append([r4(Double(b.midX)), r4(innerH), r4(outerH), r4(Double(b.width)), r4(outerW), r4(1.0 - Double(b.midY))])
         }
         rows.append(row)
     }
