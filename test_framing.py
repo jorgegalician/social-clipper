@@ -1,5 +1,7 @@
-import unittest
-from framing import detect
+import json, tempfile, unittest
+from pathlib import Path
+from unittest import mock
+from framing import analyze, detect
 
 def samples(sides):
     return [[[x,.02+(.04 if i%2 and j==s else 0),.12,.1]
@@ -18,8 +20,10 @@ class FramingTests(unittest.TestCase):
         plan=detect(samples([0]*40+[1]*40+[0]*40),288,24,[[0,12,'Hello']])
         self.assertEqual([x[1] for x in plan['shots']],[0,1,0])
     def test_empty_seat(self):
-        plan=detect([[[.7,.1,.2,.08]]]*25,60,24,[[0,2,'Hi']])
-        self.assertEqual(plan['coverage'],[[0,60,1]])
+        for rate, count, frames in ((10.0, 25, 60), (15.0, 30, 48)):
+            with self.subTest(sample_rate=rate):
+                plan=detect([[[.7,.1,.2,.08]]]*count,frames,24,[[0,2,'Hi']],sample_rate=rate)
+                self.assertEqual(plan['coverage'],[[0,frames,1]])
     def test_short_missed_faces(self):
         self.assertEqual(detect([[[.3,.1,.2,.08]]]*8,20,24,[])['coverage'],[])
     def test_short_turn_at_boundary(self):
@@ -40,9 +44,6 @@ class FramingTests(unittest.TestCase):
         words=[[0.0,1.9,'Uno.'],[2.0,3.9,'Dos.'],[4.0,5.9,'Tres.']]
         plan=detect(rows,144,24,words,sample_rate=15.0,audio=audio)
         self.assertEqual([x[1] for x in plan['shots']],[0,1,0])
-    def test_empty_seat_15hz(self):
-        plan=detect([[[.7,.1,.2,.08]]]*30,48,24,[[0,2,'Hi']],sample_rate=15.0)
-        self.assertEqual(plan['coverage'],[[0,48,1]])
     def test_split_screen_suggestion_when_both_active(self):
         # 15 Hz: 2s Left only, 2s both talking simultaneously, 2s Right only
         rows=[]
@@ -58,3 +59,28 @@ class FramingTests(unittest.TestCase):
         rows=[[[.31,.02,.12,.1,.30,.24],[.69,.02,.12,.1,.30,.31]]]*20
         plan=detect(rows,48,24,[[0,2,'Hi']],sample_rate=15.0)
         self.assertEqual(plan['faceY'],[0.24,0.31])
+    def test_short_interjection_does_not_get_stuck(self):
+        # 15 Hz: 5s left, 0.47s right interjection (< 0.6s min_shot), 10s left
+        sides=[0]*75+[1]*7+[0]*150
+        words=[[0.0,4.8,'Hablamos.'],[5.0,5.4,'Sí.'],[5.5,15.0,'Seguimos hablando.']]
+        plan=detect(samples(sides),360,24,words,sample_rate=15.0)
+        self.assertEqual(plan['shots'],[[0,0]])
+    def test_early_first_cut_flips_initial_speaker(self):
+        # 15 Hz: 0.4s left (< 0.6s min_shot), then 10s right
+        sides=[0]*6+[1]*150
+        words=[[0.0,0.35,'Eh.'],[0.45,10.0,'Ahora hablo yo todo el rato.']]
+        plan=detect(samples(sides),240,24,words,sample_rate=15.0)
+        self.assertEqual(plan['shots'],[[0,1]])
+    def test_corrupt_motion_cache_is_regenerated(self):
+        for bad in ('{truncated', '{"faces": null}', '{"faces": [], "rate": 0}', '{"faces": [[[0.2]]]}', '{"faces": [[]], "audio": [[]]}'):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as folder:
+                video=Path(folder)/'preview-v2.mp4'
+                video.write_bytes(b'fake')
+                cache=video.with_name('motion-v3.json')
+                cache.write_text(bad)
+                payload=json.dumps({'rate':15.0,'faces':samples([0]*30),'audio':[]}).encode()
+                with mock.patch('framing.subprocess.check_output',return_value=payload) as run:
+                    plan=analyze(video,{'frames':48,'fps':24,'words':[[0,2,'Hola']]})
+                self.assertEqual(run.call_count,1)
+                self.assertEqual(plan['shots'],[[0,0]])
+                self.assertEqual(json.loads(cache.read_text())['rate'],15.0)

@@ -2,7 +2,7 @@
 from itertools import groupby
 from pathlib import Path
 from statistics import median, pstdev
-import json, math, subprocess
+import json, math, os, subprocess, tempfile
 
 def coverage(rows, centers, frames, fps, sample_rate=10.0):
     """Use the occupied seat when the opposite crop has no face for over 1.2 seconds."""
@@ -139,13 +139,25 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
                 ascore = [sum(raw_a[max(0, i - rad):min(n, i + rad + 1)]) /
                           max(1, min(n, i + rad + 1) - max(0, i - rad)) for i in range(n)]
 
+    # Compute speech activity once in O(N + W) via two-pointer sweep over sorted words.
+    sorted_words = sorted(words, key=lambda w: w[0]) if words else []
+    in_speech_mask = [True] * n
+    if sorted_words:
+        in_speech_mask = [False] * n
+        wi = 0
+        nw = len(sorted_words)
+        for i in range(n):
+            t = i / sample_rate
+            while wi < nw and sorted_words[wi][1] + 0.18 < t:
+                wi += 1
+            if wi < nw and sorted_words[wi][0] - 0.18 <= t <= sorted_words[wi][1] + 0.18:
+                in_speech_mask[i] = True
+
     # Fuse visual + audio scores per tick.
     base_aud_w = min(0.42, 0.30 * aud_sep) if aud_sep >= 0.45 else 0.0
     scores = []
     for i in range(n):
-        t = i / sample_rate
-        in_speech = (not words) or any(w[0] - 0.18 <= t <= w[1] + 0.18 for w in words)
-        if not in_speech:
+        if not in_speech_mask[i]:
             scores.append(0.0)
             continue
         both_seen = seats[0][i] is not None and seats[1][i] is not None
@@ -194,9 +206,20 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
         target = near if abs(near - seconds) < 0.25 else seconds
         if reply is not None and -0.40 <= seconds - reply <= 0.85:
             target = reply
-        frame = round(target * fps)
-        if frame - shots[-1][0] >= min_shot and frames - frame >= min_tail and shots[-1][1] != which:
-            shots.append([frame, which])
+        frame = max(0, min(frames, round(target * fps)))
+        if shots[-1][1] == which:
+            continue
+        if frame - shots[-1][0] < min_shot:
+            # The previous shot is too short to keep: either cancel the brief excursion
+            # or flip the initial shot so we don't get stuck on the wrong speaker.
+            if len(shots) > 1:
+                shots.pop()
+            elif frames - frame >= min_tail:
+                shots[0][1] = which
+            continue
+        if frames - frame < min_tail:
+            continue
+        shots.append([frame, which])
 
     cov_runs = coverage(rows, centers, frames, fps, sample_rate)
 
@@ -204,9 +227,7 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
     # aligned cleanly to sentence/clause boundaries so cuts never flicker mid-phrase.
     dual = []
     for i in range(n):
-        t = i / sample_rate
-        in_speech = (not words) or any(w[0] - 0.18 <= t <= w[1] + 0.18 for w in words)
-        if not in_speech or seats[0][i] is None or seats[1][i] is None:
+        if not in_speech_mask[i] or seats[0][i] is None or seats[1][i] is None:
             dual.append(False)
             continue
         lo_v = min(vis[0][i], vis[1][i])
@@ -267,15 +288,83 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
         coverage=cov_runs,
     )
 
+def _atomic_write_bytes(path, data):
+    fd, tmp_name = tempfile.mkstemp(prefix='.' + path.name + '.', suffix='.tmp', dir=path.parent)
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+def _is_finite_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+def _valid_faces_rows(faces):
+    return (isinstance(faces, list) and all(
+        isinstance(row, list) and all(
+            isinstance(face, list) and len(face) >= 4 and all(_is_finite_num(v) for v in face)
+            for face in row
+        ) for row in faces
+    ))
+
+def _valid_audio_rows(audio):
+    if audio is None:
+        return True
+    if not isinstance(audio, list):
+        return False
+    if not audio:
+        return True
+    if not isinstance(audio[0], list) or len(audio[0]) < 1:
+        return False
+    width = len(audio[0])
+    return all(
+        isinstance(row, list) and len(row) == width and all(_is_finite_num(v) for v in row)
+        for row in audio
+    )
+
+def _valid_motion_cache(obj):
+    if isinstance(obj, list):
+        return _valid_faces_rows(obj)
+    if isinstance(obj, dict):
+        if not _valid_faces_rows(obj.get('faces')):
+            return False
+        rate = obj.get('rate', 15.0)
+        if isinstance(rate, bool):
+            return False
+        try:
+            r = float(rate)
+            if not math.isfinite(r) or r <= 0:
+                return False
+        except (TypeError, ValueError):
+            return False
+        if not _valid_audio_rows(obj.get('audio')):
+            return False
+        return True
+    return False
+
 def analyze(video, d):
     cache = video.with_name('motion-v3.json')
-    if not cache.exists():
+    parsed = None
+    if cache.exists():
+        try:
+            candidate = json.loads(cache.read_bytes())
+            if _valid_motion_cache(candidate):
+                parsed = candidate
+        except (OSError, ValueError, TypeError):
+            parsed = None
+    if parsed is None:
         helper = Path(__file__).with_name('faces')
         raw = subprocess.check_output([str(helper), str(video)], timeout=240)
         parsed = json.loads(raw)
-        cache.write_bytes(raw)
-    else:
-        parsed = json.loads(cache.read_bytes())
+        if not _valid_motion_cache(parsed):
+            raise ValueError('Invalid motion analysis output.')
+        _atomic_write_bytes(cache, raw)
     if isinstance(parsed, dict):
         return detect(
             parsed.get('faces', []),

@@ -14,6 +14,13 @@ func systemLang() -> String {
     (Locale.preferredLanguages.first?.lowercased().hasPrefix("es") == true) ? "es" : "en"
 }
 
+func isValidHexColor(_ s: String) -> Bool {
+    if s.isEmpty { return true }
+    guard s.count == 7, s.first == "#" else { return false }
+    let hex = CharacterSet(charactersIn: "0123456789abcdefABCDEF")
+    return s.dropFirst().unicodeScalars.allSatisfy { hex.contains($0) }
+}
+
 func readStoredConfig() -> (language: String, loop: Bool, exportDir: String, allowSplit: Bool, splitZoom: Double, styleIndex: Int, styleSize: String, stylePos: String, styleColor: String, previewPct: Double, dockHeight: Double) {
     var language = "auto"
     var loop = true
@@ -35,7 +42,7 @@ func readStoredConfig() -> (language: String, loop: Bool, exportDir: String, all
         if let si = obj["styleIndex"] as? Int, si >= 0, si < 24 { styleIndex = si }
         if let ss = obj["styleSize"] as? String, [".066", ".081", ".1"].contains(ss) { styleSize = ss }
         if let spos = obj["stylePos"] as? String, [".42", ".54", ".65"].contains(spos) { stylePos = spos }
-        if let sc = obj["styleColor"] as? String { styleColor = sc }
+        if let sc = obj["styleColor"] as? String, isValidHexColor(sc) { styleColor = sc }
         if let pp = obj["previewPct"] as? Double { previewPct = max(20.0, min(65.0, pp)) }
         if let dh = obj["dockHeight"] as? Double { dockHeight = max(135.0, min(420.0, dh)) }
         if let dir = obj["exportDir"] as? String {
@@ -81,7 +88,8 @@ func buildMenu(lang: String) {
 
 struct Failure: LocalizedError {
     let errorDescription: String?
-    init(_ text:String){errorDescription=text}
+    let keepMovie: Bool
+    init(_ text:String, keepMovie: Bool = false){errorDescription=text; self.keepMovie=keepMovie}
 }
 func json(_ obj:Any) throws -> Data {try JSONSerialization.data(withJSONObject:obj)}
 func bridge(_ action:String, _ args:Dict = [:]) throws -> Dict {
@@ -93,18 +101,36 @@ func bridge(_ action:String, _ args:Dict = [:]) throws -> Dict {
     job.standardInput=input
     job.standardOutput=output
     try job.run()
-    try input.fileHandleForWriting.write(contentsOf:json(payload))
-    input.fileHandleForWriting.closeFile()
+    defer {
+        if job.isRunning { job.terminate() }
+        job.waitUntilExit()
+    }
+    do {
+        try input.fileHandleForWriting.write(contentsOf:json(payload))
+        input.fileHandleForWriting.closeFile()
+    } catch {
+        input.fileHandleForWriting.closeFile()
+        throw error
+    }
     let bytes=output.fileHandleForReading.readDataToEndOfFile()
     job.waitUntilExit()
-    guard let d=try JSONSerialization.jsonObject(with:bytes) as? Dict else {
-        throw Failure(localized("Resolve did not respond.", "Resolve no respondió."))
+    guard let d = (try? JSONSerialization.jsonObject(with: bytes)) as? Dict else {
+        throw Failure(localized("Resolve did not respond.", "Resolve no respondió."), keepMovie: action == "apply")
     }
-    if let e=d["error"] as? String {throw Failure(e)}
+    if let e=d["error"] as? String {throw Failure(e, keepMovie: (d["keepMovie"] as? Bool) == true)}
     return d
 }
 
 class AudioSchemeHandler: NSObject, WKURLSchemeHandler {
+    private let ioQueue = DispatchQueue(label: "studio.audio.io", qos: .userInitiated)
+    private let lock = NSLock()
+    private var activeTasks = Set<ObjectIdentifier>()
+
+    private func isActive(_ task: WKURLSchemeTask) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return activeTasks.contains(ObjectIdentifier(task))
+    }
+
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         guard let url = urlSchemeTask.request.url,
               url.host == "draft" else {
@@ -118,30 +144,44 @@ class AudioSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
         let wav = root.appendingPathComponent("Drafts/\(key)/preview-v2.wav")
-        guard let data = try? Data(contentsOf: wav) else {
-            urlSchemeTask.didFailWithError(Failure("Missing preview audio."))
-            return
-        }
-        let headers = [
-            "Content-Type": "audio/wav",
-            "Content-Length": "\(data.count)",
-            "Access-Control-Allow-Origin": "*",
-            "Cache-Control": "no-store"
-        ]
-        if let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) {
-            urlSchemeTask.didReceive(resp)
-            urlSchemeTask.didReceive(data)
-            urlSchemeTask.didFinish()
-        } else {
-            urlSchemeTask.didFailWithError(Failure("Could not serve preview audio."))
+        let id = ObjectIdentifier(urlSchemeTask)
+        lock.lock(); activeTasks.insert(id); lock.unlock()
+        ioQueue.async { [weak self] in
+            guard let self = self, self.isActive(urlSchemeTask) else { return }
+            let data = try? Data(contentsOf: wav)
+            DispatchQueue.main.async {
+                guard self.isActive(urlSchemeTask) else { return }
+                self.lock.lock(); self.activeTasks.remove(id); self.lock.unlock()
+                guard let data = data else {
+                    urlSchemeTask.didFailWithError(Failure("Missing preview audio."))
+                    return
+                }
+                let headers = [
+                    "Content-Type": "audio/wav",
+                    "Content-Length": "\(data.count)",
+                    "Access-Control-Allow-Origin": "*",
+                    "Cache-Control": "no-store"
+                ]
+                if let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) {
+                    urlSchemeTask.didReceive(resp)
+                    urlSchemeTask.didReceive(data)
+                    urlSchemeTask.didFinish()
+                } else {
+                    urlSchemeTask.didFailWithError(Failure("Could not serve preview audio."))
+                }
+            }
         }
     }
-    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+        lock.lock(); activeTasks.remove(ObjectIdentifier(urlSchemeTask)); lock.unlock()
+    }
 }
 
 class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     var win:NSWindow!
     var web:WKWebView!
+    let encoderLock = NSLock()
     var meta=Dict(), encoder:Process?, pipe:Pipe?, count=0
     var movie=root
     var latest:URL?
@@ -177,7 +217,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
         if let si = patch["styleIndex"] as? Int, si >= 0, si < 24 { cfg.styleIndex = si }
         if let ss = patch["styleSize"] as? String, [".066", ".081", ".1"].contains(ss) { cfg.styleSize = ss }
         if let spos = patch["stylePos"] as? String, [".42", ".54", ".65"].contains(spos) { cfg.stylePos = spos }
-        if let sc = patch["styleColor"] as? String { cfg.styleColor = sc }
+        if let sc = patch["styleColor"] as? String, isValidHexColor(sc) { cfg.styleColor = sc }
         if let pp = patch["previewPct"] as? Double { cfg.previewPct = max(20.0, min(65.0, pp)) }
         else if let ppi = patch["previewPct"] as? Int { cfg.previewPct = max(20.0, min(65.0, Double(ppi))) }
         if let dh = patch["dockHeight"] as? Double { cfg.dockHeight = max(135.0, min(420.0, dh)) }
@@ -223,12 +263,35 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
         }catch{NSAlert(error:error).runModal();app.terminate(nil)}
     }
     func webView(_ view:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
-        decisionHandler(action.request.url?.path == root.appendingPathComponent("studio.html").path ? .allow : .cancel)
+        let url = action.request.url
+        decisionHandler((url?.isFileURL == true && url?.path == root.appendingPathComponent("studio.html").path) ? .allow : .cancel)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
-    func draft()->URL {
-        let uid=(meta["id"] as! [String])[1]
-        return root.appendingPathComponent("Drafts/\(meta["key"]!)/\(uid).json")
+    func applicationWillTerminate(_ note:Notification) {
+        cleanupEncoder(removeMovie: true)
+    }
+    func draft() throws -> URL {
+        guard let ids = meta["id"] as? [String], ids.count >= 2, let key = meta["key"] as? String else {
+            throw Failure(localized("Reload your timeline.", "Recarga tu línea de tiempo."))
+        }
+        return root.appendingPathComponent("Drafts/\(key)/\(ids[1]).json")
+    }
+    func cleanupEncoder(removeMovie: Bool) {
+        encoderLock.lock()
+        let p = pipe; pipe = nil
+        let job = encoder; encoder = nil
+        let mov = movie
+        if removeMovie { movie = root }
+        encoderLock.unlock()
+
+        p?.fileHandleForWriting.closeFile()
+        if let job = job {
+            if job.isRunning { job.terminate() }
+            job.waitUntilExit()
+        }
+        if removeMovie, mov != root {
+            try? fm.removeItem(at: mov)
+        }
     }
     func run(_ m:Dict) throws -> Any {
         if let action = m["action"] as? String {
@@ -243,15 +306,23 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
                 return true
             }
             if action == "list" { return try bridge("list") }
-            if action == "reveal", let url = latest {
-                DispatchQueue.main.async{NSWorkspace.shared.activateFileViewerSelecting([url])}
+            if action == "reveal" {
+                if let url = latest {
+                    DispatchQueue.main.async{NSWorkspace.shared.activateFileViewerSelecting([url])}
+                    return true
+                }
+                return false
+            }
+            if action == "cancel" {
+                cleanupEncoder(removeMovie: true)
                 return true
             }
             if ["marks","load"].contains(action) {
                 meta=try bridge(action,m)
-                let legacy=draft().deletingLastPathComponent().appendingPathComponent("edits.json")
+                let draftURL = try draft()
+                let legacy=draftURL.deletingLastPathComponent().appendingPathComponent("edits.json")
                 if meta["saved"]==nil,let data=try? Data(contentsOf:legacy){meta["saved"]=try? JSONSerialization.jsonObject(with:data)}
-                if let data=try? Data(contentsOf:draft()),let local=try? JSONSerialization.jsonObject(with:data) as? NSDictionary {
+                if let data=try? Data(contentsOf:draftURL),let local=try? JSONSerialization.jsonObject(with:data) as? NSDictionary {
                     meta["pending"] = !local.isEqual(meta["saved"] as? NSDictionary ?? NSDictionary())
                     meta["saved"]=local
                 }
@@ -273,45 +344,69 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             if let file=result["file"] as? String {latest=URL(fileURLWithPath:file)}
             return result
         case "save":
-            if let edits=m["edits"] as? Dict {try json(edits).write(to:draft(),options:.atomic)}
+            if let reqKey = m["key"] as? String, let curKey = meta["key"] as? String, reqKey != curKey { return false }
+            if let reqId = m["id"] as? [String], let curId = meta["id"] as? [String], reqId != curId { return false }
+            if let edits=m["edits"] as? Dict {try json(edits).write(to:try draft(),options:.atomic)}
         case "begin":
+            cleanupEncoder(removeMovie: true)
             let job=Process(), input=Pipe()
             let id=UUID().uuidString.prefix(8)
-            movie=root.appendingPathComponent("Captions-\(id).mov")
+            let targetMovie=root.appendingPathComponent("Captions-\(id).mov")
             let rate=[23.976:"24000/1001",29.97:"30000/1001",59.94:"60000/1001"][fps] ?? String(fps)
             job.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/ffmpeg")
-            job.arguments=["-loglevel","error","-f","image2pipe","-framerate",rate,"-vcodec","png","-i","pipe:0","-vf","format=rgba,pad=\(w):\(h):0:\(h/4):color=black@0,format=yuva444p10le","-c:v","prores_ks","-profile:v","4","-alpha_bits","16","-vendor","apl0",movie.path]
+            job.arguments=["-loglevel","error","-f","image2pipe","-framerate",rate,"-vcodec","png","-i","pipe:0","-vf","format=rgba,pad=\(w):\(h):0:\(h/4):color=black@0,format=yuva444p10le","-c:v","prores_ks","-profile:v","4","-alpha_bits","16","-vendor","apl0",targetMovie.path]
             job.standardInput=input
             try job.run()
-            encoder=job;pipe=input;count=0
+            encoderLock.lock()
+            movie=targetMovie; encoder=job; pipe=input; count=0
+            encoderLock.unlock()
         case "frame":
-            guard let str=m["png"] as? String,let data=Data(base64Encoded:str),let handle=pipe?.fileHandleForWriting else {
+            encoderLock.lock()
+            let handle = pipe?.fileHandleForWriting
+            encoderLock.unlock()
+            guard let str=m["png"] as? String,let data=Data(base64Encoded:str),let handle=handle else {
                 throw Failure(localized("Cannot read caption frame.", "No se pudo leer el fotograma del subtítulo."))
             }
             try handle.write(contentsOf:data)
             count+=1
-        case "cancel":
-            pipe?.fileHandleForWriting.closeFile();pipe=nil
-            if encoder?.isRunning==true {encoder?.terminate()}
-            encoder=nil
         case "finish", "create":
-            if m["action"] as? String == "finish" {
-                guard let job=encoder, count==frames else {
+            let isFinish = m["action"] as? String == "finish"
+            var activeMovie = root
+            if isFinish {
+                encoderLock.lock()
+                let job = encoder; let p = pipe; activeMovie = movie
+                let okCount = (job != nil && count == frames)
+                if okCount { encoder = nil; pipe = nil }
+                encoderLock.unlock()
+                guard okCount, let job = job else {
+                    cleanupEncoder(removeMovie: true)
                     throw Failure(localized("Incomplete overlay.", "Capa de subtítulos incompleta."))
                 }
-                pipe?.fileHandleForWriting.closeFile();pipe=nil
-                job.waitUntilExit();encoder=nil
+                p?.fileHandleForWriting.closeFile()
+                job.waitUntilExit()
                 guard job.terminationStatus==0 else {
+                    cleanupEncoder(removeMovie: true)
                     throw Failure(localized("Video encoding failed. Check free disk space.", "Error al codificar el vídeo. Comprueba el espacio libre en disco."))
                 }
+                // Detach from termination cleanup while Resolve apply owns it.
+                encoderLock.lock()
+                if movie == activeMovie { movie = root }
+                encoderLock.unlock()
             }
             var payload=meta
             for key in ["words","video","audio","saved"] {payload.removeValue(forKey:key)}
-            if m["action"] as? String == "finish" {payload["movie"]=movie.path}
+            if isFinish {payload["movie"]=activeMovie.path}
             payload["style"]=m["style"]
             payload["cuts"]=m["cuts"]
             payload["edits"]=m["edits"]
-            let result=try bridge("apply",payload)
+            let result: Dict
+            do {
+                result = try bridge("apply", payload)
+            } catch {
+                let keep = (error as? Failure)?.keepMovie == true
+                if isFinish, !keep, activeMovie != root { try? fm.removeItem(at: activeMovie) }
+                throw error
+            }
             for key in ["id","name","record","marked"] {meta[key]=result[key]}
             return result
         default:throw Failure(localized("Unknown action.", "Acción desconocida."))
@@ -333,11 +428,14 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
                 panel.directoryURL = URL(fileURLWithPath: current)
                 panel.beginSheetModal(for: self.win) { response in
                     if response == .OK, let url = panel.url {
-                        do {
-                            let updated = try self.updateConfig(["exportDir": url.path])
-                            replyHandler(updated, nil)
-                        } catch {
-                            replyHandler(nil, error.localizedDescription)
+                        queue.async {
+                            do {
+                                let updated = try self.updateConfig(["exportDir": url.path])
+                                DispatchQueue.main.async { replyHandler(updated, nil) }
+                            } catch {
+                                let msg = error.localizedDescription
+                                DispatchQueue.main.async { replyHandler(nil, msg) }
+                            }
                         }
                     } else {
                         replyHandler(["cancelled": true], nil)

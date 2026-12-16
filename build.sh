@@ -1,7 +1,15 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-app="../Caption Studio.app/Contents"
+target="../Caption Studio.app"
+if [ -e "$target" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$target/Contents/Info.plist" 2>/dev/null || true)" != local.amiga.CaptionStudio ]; then
+  echo "Error: $target belongs to another app; refusing to overwrite." >&2
+  exit 1
+fi
+stage="$(mktemp -d "../.Caption Studio.app.stage.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+chmod 755 "$stage"
+app="$stage/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -15,7 +23,9 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-swiftc -module-cache-path /tmp/caption-studio-cache main.swift -o "$app/MacOS/CaptionStudio"
+swiftc -O -module-cache-path /tmp/caption-studio-cache main.swift -o "$app/MacOS/CaptionStudio"
 swiftc -O -module-cache-path /tmp/caption-studio-cache faces.swift -o "$app/Resources/faces"
 cp render.py framing.py bridge.py studio.html "$app/Resources/"
-codesign --force -s - "../Caption Studio.app"
+codesign --force -s - "$stage"
+rm -rf "$target"
+mv "$stage" "$target"

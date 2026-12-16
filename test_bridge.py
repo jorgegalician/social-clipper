@@ -1,0 +1,299 @@
+import json, tempfile, unittest
+from pathlib import Path
+from unittest import mock
+import bridge
+
+
+class FakeClip:
+    def __init__(self, start, duration, source_start=0, source_end=None, item=None, pan=0.0):
+        self._start = start
+        self._duration = duration
+        self._source_start = source_start
+        self._source_end = source_end if source_end is not None else source_start + duration
+        self._item = item
+        self.props = {'Pan': pan}
+
+    def GetClipEnabled(self): return True
+    def GetStart(self): return self._start
+    def GetEnd(self): return self._start + self._duration
+    def GetDuration(self): return self._duration
+    def GetSourceStartFrame(self): return self._source_start
+    def GetSourceEndFrame(self): return self._source_end
+    def GetMediaPoolItem(self): return self._item
+    def GetProperty(self, k): return self.props.get(k)
+    def SetProperty(self, k, v):
+        self.props[k] = v
+        return True
+
+
+class FakeMediaItem:
+    def __init__(self, path, fps=24.0, res='1920x1080'):
+        self._props = {'File Path': str(path), 'FPS': str(fps), 'Resolution': res}
+        self._meta = {}
+
+    def GetClipProperty(self, k): return self._props.get(k, '')
+    def SetThirdPartyMetadata(self, d):
+        self._meta.update(d)
+        return True
+    def GetThirdPartyMetadata(self, k): return self._meta.get(k, '')
+
+
+class FakeTimeline:
+    def __init__(self, uid, name, fps='24', w=1080, h=1920, start=0, marks=None, clips=None):
+        self._uid = uid
+        self._name = name
+        self._settings = {
+            'timelineFrameRate': str(fps),
+            'timelineResolutionWidth': str(w),
+            'timelineResolutionHeight': str(h),
+        }
+        self._start = start
+        self._marks = marks or {}
+        self._tracks = {1: ('Video 1', True, list(clips or []))}
+        self._audio = {1: [FakeClip(start, clips[0].GetDuration())] if clips else []}
+        self._pool_item = FakeMediaItem('', fps=24.0)
+
+    def GetUniqueId(self): return self._uid
+    def GetName(self): return self._name
+    def GetStartFrame(self): return self._start
+    def GetMarkInOut(self): return self._marks
+    def GetSetting(self, k): return self._settings.get(k, '')
+    def SetSettings(self, d):
+        self._settings.update(d)
+        return True
+    def GetTrackCount(self, kind): return len(self._tracks) if kind == 'video' else len(self._audio)
+    def GetTrackName(self, kind, i): return self._tracks[i][0]
+    def GetIsTrackEnabled(self, kind, i): return self._tracks[i][1]
+    def SetTrackEnable(self, kind, i, enabled):
+        name, _, items = self._tracks[i]
+        self._tracks[i] = (name, enabled, items)
+        return True
+    def AddTrack(self, kind):
+        idx = len(self._tracks) + 1
+        self._tracks[idx] = (f'Video {idx}', True, [])
+        return True
+    def SetTrackName(self, kind, i, label):
+        _, en, items = self._tracks[i]
+        self._tracks[i] = (label, en, items)
+        return True
+    def GetItemListInTrack(self, kind, i):
+        return self._tracks[i][2] if kind == 'video' else self._audio.get(i, [])
+    def GetMediaPoolItem(self): return self._pool_item
+    def DuplicateTimeline(self, name):
+        copy = FakeTimeline(self._uid + '-copy', name, self._settings['timelineFrameRate'],
+                            int(self._settings['timelineResolutionWidth']),
+                            int(self._settings['timelineResolutionHeight']),
+                            self._start, {}, list(self._tracks[1][2]))
+        return copy
+
+
+class FakeProject:
+    def __init__(self, timelines_list):
+        self._timelines = list(timelines_list)
+        self._current = self._timelines[0]
+
+    def GetUniqueId(self): return 'proj-1'
+    def GetTimelineCount(self): return len(self._timelines)
+    def GetTimelineByIndex(self, i): return self._timelines[i - 1]
+    def GetCurrentTimeline(self): return self._current
+    def SetCurrentTimeline(self, tl):
+        self._current = tl
+        return True
+
+
+class FakePool:
+    def __init__(self, project, switch_on_import=None, delete_clips_ok=True):
+        self.project = project
+        self.switch_on_import = switch_on_import
+        self.delete_clips_ok = delete_clips_ok
+        self.deleted = []
+        self.deleted_clips = []
+
+    def ImportMedia(self, paths):
+        if self.switch_on_import is not None:
+            self.project.SetCurrentTimeline(self.switch_on_import)
+        return [FakeMediaItem(paths[0])]
+
+    def AppendToTimeline(self, specs):
+        cur = self.project.GetCurrentTimeline()
+        out = []
+        for s in specs:
+            dur = (s['endFrame'] - s['startFrame']) if 'endFrame' in s else 48
+            clip = FakeClip(s['recordFrame'], dur)
+            idx = s.get('trackIndex', 1)
+            cur._tracks[idx][2].append(clip)
+            out.append(clip)
+        return out
+
+    def DeleteTimelines(self, tls):
+        self.deleted.extend(tls)
+        return True
+
+    def DeleteClips(self, clips):
+        if not self.delete_clips_ok:
+            return False
+        self.deleted_clips.extend(clips)
+        return True
+
+
+class BridgeTests(unittest.TestCase):
+    def test_parse_fps_and_timelines_drop_frame_and_bad_marks(self):
+        self.assertAlmostEqual(bridge.parse_fps('29.97 DF'), 29.97)
+        self.assertAlmostEqual(bridge.parse_fps(24), 24.0)
+        for bad in ('', '   ', '0', 'nan'):
+            with self.assertRaises(ValueError):
+                bridge.parse_fps(bad)
+
+        t1 = FakeTimeline('t1', 'DF Timeline', fps='29.97 DF', marks={'video': {'in': 0, 'out': 29}})
+        t2 = FakeTimeline('t2', 'Bad Marks', fps='24', marks={'video': {'in': 50, 'out': 10}})
+        t3 = FakeTimeline('t3', 'Empty FPS', fps='', marks={'video': None})
+        proj = FakeProject([t1, t2, t3])
+        with mock.patch.object(bridge, 'p', proj, create=True), \
+             mock.patch.object(bridge, 't', t1, create=True):
+            res = bridge.timelines()
+        self.assertEqual(len(res['items']), 3)
+        self.assertAlmostEqual(res['items'][0]['seconds'], 30 / 29.97, places=3)
+        self.assertEqual(res['items'][1]['seconds'], 0)
+        self.assertEqual(res['items'][2]['seconds'], 0)
+
+    def test_valid_cut_rejects_booleans_and_bad_ranges(self):
+        self.assertTrue(bridge.valid_cut([0, 0.31]))
+        self.assertTrue(bridge.valid_cut([12, 'split', 0.3, 0.7, 0.68, 0.25, 0.3]))
+        self.assertFalse(bridge.valid_cut([True, 0.5]))
+        self.assertFalse(bridge.valid_cut([0, False]))
+        self.assertFalse(bridge.valid_cut([0, 'split', 0.3, 0.7, True]))
+        self.assertFalse(bridge.valid_cut([0, 1.2]))
+
+    def test_crop_clamps_center_to_edges(self):
+        clip = FakeClip(0, 48)
+        fake_r = mock.Mock(SCALE_FILL=1)
+        with mock.patch.object(bridge, 'r', fake_r, create=True):
+            bridge.crop(clip, 0.05, 1080, 1920, 1920.0, 1080.0)
+        # For 16:9 in 9:16, half_w = 1 / (2 * 3.1604938...) ~= 0.1582
+        expected_pan = (0.5 - (1.0 / (2.0 * ((1920.0 / 1080.0) / (1080.0 / 1920.0))))) * 1080
+        self.assertAlmostEqual(clip.props['Pan'], expected_pan, places=3)
+
+    def test_apply_guards_caption_append_and_rolls_back(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'real_root'
+            root.mkdir()
+            symlink_root = Path(folder) / 'link_root'
+            symlink_root.symlink_to(root)
+            src_file = root / 'source.mov'
+            src_file.write_bytes(b'src')
+            overlay = root / 'Captions-abc.mov'
+            overlay.write_bytes(b'mov')
+
+            media = FakeMediaItem(src_file, fps=24.0, res='1920x1080')
+            tl = FakeTimeline('orig', 'My Reel', fps='24', w=1080, h=1920, clips=[FakeClip(0, 48, 0, 48, media)])
+            proj = FakeProject([tl])
+            # Simulate user switching back to original timeline during ImportMedia
+            pool = FakePool(proj, switch_on_import=tl)
+            fake_r = mock.Mock(SCALE_FILL=1)
+
+            with mock.patch.object(bridge, 'ROOT', symlink_root), \
+                 mock.patch.object(bridge, 'r', fake_r, create=True), \
+                 mock.patch.object(bridge, 'p', proj, create=True), \
+                 mock.patch.object(bridge, 't', tl, create=True), \
+                 mock.patch.object(bridge, 'pool', pool, create=True):
+                cur = bridge.describe(marked=False)
+                payload = dict(cur, movie=str(overlay), style='Headline', cuts=[], edits={})
+                with self.assertRaises(ValueError):
+                    bridge.apply(payload)
+
+            # Original timeline must be restored, untouched, and failed copy + clip deleted
+            self.assertIs(proj.GetCurrentTimeline(), tl)
+            self.assertEqual(len(pool.deleted), 1)
+            self.assertEqual(len(pool.deleted_clips), 1)
+            self.assertEqual(tl.GetTrackCount('video'), 1)
+
+    def test_apply_rollback_restores_original_from_active_duplicate_and_marks_keep_movie(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            src_file = root / 'source.mov'
+            src_file.write_bytes(b'src')
+            overlay = root / 'Captions-xyz.mov'
+            overlay.write_bytes(b'mov')
+            media = FakeMediaItem(src_file, fps=24.0, res='1920x1080')
+            tl = FakeTimeline('orig', 'My Reel', fps='24', w=1080, h=1920, clips=[FakeClip(0, 48, 0, 48, media)])
+            proj = FakeProject([tl])
+            pool = FakePool(proj, delete_clips_ok=False)
+            fake_r = mock.Mock(SCALE_FILL=1)
+
+            with mock.patch.object(bridge, 'ROOT', root), \
+                 mock.patch.object(bridge, 'r', fake_r, create=True), \
+                 mock.patch.object(bridge, 'p', proj, create=True), \
+                 mock.patch.object(bridge, 't', tl, create=True), \
+                 mock.patch.object(bridge, 'pool', pool, create=True), \
+                 mock.patch.object(bridge, 'snapshot', side_effect=ValueError('meta fail')):
+                cur = bridge.describe(marked=False)
+                payload = dict(cur, movie=str(overlay), style='Headline', cuts=[], edits={'v': 2})
+                with self.assertRaises(ValueError) as ctx:
+                    bridge.apply(payload)
+
+            self.assertIs(proj.GetCurrentTimeline(), tl)
+            self.assertEqual(len(pool.deleted), 1)
+            self.assertTrue(getattr(ctx.exception, 'keep_movie', False))
+
+    def test_apply_succeeds_with_split_cuts_and_captions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            src_file = root / 'source.mov'
+            src_file.write_bytes(b'src')
+            overlay = root / 'Captions-ok.mov'
+            overlay.write_bytes(b'mov')
+            media = FakeMediaItem(src_file, fps=24.0, res='1920x1080')
+            tl = FakeTimeline('orig', 'My Reel', fps='24', w=1080, h=1920, clips=[FakeClip(0, 48, 0, 48, media)])
+            proj = FakeProject([tl])
+            pool = FakePool(proj)
+            fake_r = mock.Mock(SCALE_FILL=1)
+
+            with mock.patch.object(bridge, 'ROOT', root), \
+                 mock.patch.object(bridge, 'r', fake_r, create=True), \
+                 mock.patch.object(bridge, 'p', proj, create=True), \
+                 mock.patch.object(bridge, 't', tl, create=True), \
+                 mock.patch.object(bridge, 'pool', pool, create=True):
+                cur = bridge.describe(marked=False)
+                cuts = [[0, 0.31], [24, 'split', 0.31, 0.69, 0.68, 0.25, 0.30]]
+                res = bridge.apply(dict(cur, movie=str(overlay), style='Headline', cuts=cuts, edits={'v': 2}))
+
+            new_tl = proj.GetCurrentTimeline()
+            self.assertEqual(res['id'], ['proj-1', 'orig-copy'])
+            self.assertEqual(new_tl.GetTrackCount('video'), 4)
+            self.assertEqual(new_tl.GetTrackName('video', 2), 'CS · Framing')
+            self.assertEqual(new_tl.GetTrackName('video', 3), 'CS · Split Top')
+            self.assertEqual(new_tl.GetTrackName('video', 4), 'Caption Studio')
+
+    def test_load_regenerates_corrupt_words(self):
+        for bad in ('{corrupt', '[null]', '[]'):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                src_file = root / 'source.mov'
+                src_file.write_bytes(b'src')
+                media = FakeMediaItem(src_file, fps=24.0, res='1920x1080')
+                tl = FakeTimeline('orig', 'My Reel', fps='24', w=1080, h=1920, clips=[FakeClip(0, 48, 0, 48, media)])
+                proj = FakeProject([tl])
+                pool = FakePool(proj)
+
+                with mock.patch.object(bridge, 'ROOT', root), \
+                     mock.patch.object(bridge, 'p', proj, create=True), \
+                     mock.patch.object(bridge, 't', tl, create=True), \
+                     mock.patch.object(bridge, 'pool', pool, create=True):
+                    cur = bridge.describe(marked=False)
+                    cache = root / 'Drafts' / cur['key']
+                    cache.mkdir(parents=True)
+                    (cache / 'preview-v2.mp4').write_bytes(b'x' * 2048)
+                    (cache / 'preview-v2.wav').write_bytes(b'x' * 128)
+                    (cache / 'words.json').write_text(bad)
+
+                    with mock.patch.object(bridge, 'transcribe', return_value=[[0.0, 0.5, 'Hola']]) as tr_mock, \
+                         mock.patch.object(bridge.framing, 'analyze', return_value={'centers': [.32, .68], 'shots': [[0, 0]], 'reliable': True}):
+                        out = bridge.load(marked=False)
+
+                    tr_mock.assert_called_once()
+                    self.assertEqual(out['words'], [[0.0, 0.5, 'Hola']])
+                    self.assertEqual(json.loads((cache / 'words.json').read_text()), [[0.0, 0.5, 'Hola']])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const html = fs.readFileSync(new URL('./studio.html', import.meta.url), 'utf8');
+const match = html.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(match, 'Expected inline <script> block in studio.html');
+const scriptSrc = match[1];
+
+// 1. Validate JS syntax using vm.Script
+new vm.Script(scriptSrc, { filename: 'studio.html' });
+
+// 2. Build a minimal DOM stub so we can execute and test studio.html's pure state logic
+const elements = new Map();
+function makeEl(id = '') {
+  const el = {
+    id,
+    hidden: false,
+    disabled: false,
+    checked: false,
+    value: '',
+    textContent: '',
+    innerHTML: '',
+    className: '',
+    width: 0,
+    height: 0,
+    scrollTop: 0,
+    scrollLeft: 0,
+    offsetWidth: 600,
+    style: { setProperty() {} },
+    dataset: {},
+    children: [],
+    options: Array.from({ length: 5 }, () => ({ textContent: '' })),
+    classList: { toggle() {}, add() {}, remove() {} },
+    setAttribute() {},
+    getAttribute() { return null; },
+    append(...args) { this.children.push(...args); },
+    replaceChildren(...args) { this.children = [...args]; },
+    add(opt) { this.options.push(opt); },
+    addEventListener() {},
+    querySelectorAll() { return []; },
+    querySelector() { return makeEl(); },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 600, height: 100 }; },
+    getContext() {
+      return {
+        clearRect() {}, drawImage() {}, save() {}, restore() {}, translate() {}, scale() {},
+        rotate() {}, strokeRect() {}, fillText() {}, strokeText() {}, beginPath() {}, roundRect() {},
+        fill() {}, measureText(s) { return { width: s.length * 10 }; },
+      };
+    },
+    pause() {},
+    play() { return Promise.resolve(); },
+    load() {},
+    removeAttribute() {},
+    focus() {},
+    click() {},
+  };
+  return el;
+}
+
+const documentStub = {
+  documentElement: { lang: 'en' },
+  body: makeEl('body'),
+  activeElement: null,
+  querySelector(sel) {
+    if (!elements.has(sel)) elements.set(sel, makeEl(sel));
+    return elements.get(sel);
+  },
+  querySelectorAll() { return []; },
+  createElement(tag) { return makeEl(tag); },
+};
+
+const sentMessages = [];
+const ctx = {
+  document: documentStub,
+  window: {
+    innerHeight: 900,
+    addEventListener() {},
+    webkit: {
+      messageHandlers: {
+        studio: {
+          postMessage(msg) {
+            sentMessages.push(msg);
+            if (msg.action === 'list') return Promise.resolve({ items: [], active: 'tlB', project: 'p1' });
+            if (msg.action === 'load') {
+              return Promise.resolve({
+                id: ['p1', 'tlB'], key: 'keyB', name: 'Clip B', marked: false, frames: 120, fps: 24,
+                w: 1080, h: 1920, pan: 0, centers: [0.31, 0.69], faceY: [0.25, 0.29],
+                shots: [[0, 0]], splitShots: [[0, 0]], coverage: [],
+                words: [[0.0, 1.0, 'Hola']], video: '/tmp/preview-v2.mp4', audio: '/tmp/preview-v2.wav',
+              });
+            }
+            return Promise.resolve(true);
+          },
+        },
+      },
+    },
+  },
+  Option: function Option(text, value) { return { textContent: text, value }; },
+  matchMedia: () => ({ matches: false }),
+  requestAnimationFrame: () => 1,
+  cancelAnimationFrame() {},
+  setTimeout,
+  clearTimeout,
+  structuredClone,
+  performance: { now: () => 0 },
+  console,
+};
+ctx.globalThis = ctx;
+
+// Strip trailing init() call so tests drive state deterministically
+const runnable = scriptSrc.replace(/\ninit\(\);?\s*$/, '\n');
+assert.notEqual(runnable, scriptSrc, 'Expected trailing init() to be stripped');
+vm.runInNewContext(runnable + `
+;globalThis.__test = {
+  STRINGS,
+  group,
+  sanitizeShots,
+  applyCoverage,
+  autoShotsFor,
+  effectiveModeAt,
+  cuts,
+  captionFrameKey,
+  scheduleSave,
+  load,
+  setState(next) {
+    if ('d' in next) d = next.d;
+    if ('shots' in next) shots = next.shots;
+    if ('follow' in next) follow = next.follow;
+    if ('fullSplit' in next) fullSplit = next.fullSplit;
+    if ('splitZoom' in next) splitZoom = next.splitZoom;
+    if ('config' in next) config = { ...config, ...next.config };
+    if ('groups' in next) groups = next.groups;
+    if ('index' in next) index = next.index;
+  },
+};
+`, ctx, { filename: 'studio.html' });
+
+const api = ctx.__test;
+const plain = v => JSON.parse(JSON.stringify(v));
+
+// Test A: EN and ES localization key parity
+const enKeys = Object.keys(api.STRINGS.en).sort();
+const esKeys = Object.keys(api.STRINGS.es).sort();
+assert.deepEqual(esKeys, enKeys, 'STRINGS.en and STRINGS.es keys must match exactly');
+
+// Test B: fullSplit + follow=false preview/export parity
+api.setState({
+  d: { marked: false, frames: 120, fps: 24, w: 1080, h: 1920, pan: 0, centers: [0.31, 0.69], faceY: [0.24, 0.30], shots: [[0, 0]], splitShots: [[0, 0]], coverage: [] },
+  shots: [[0, 0]],
+  follow: false,
+  fullSplit: true,
+  splitZoom: 0.72,
+});
+assert.equal(api.effectiveModeAt(50).kind, 'split', 'Preview must show split when fullSplit is on');
+assert.equal(api.cuts()[0][1], 'split', 'Export cuts must emit split when fullSplit is on');
+
+// Test C: coverage is applied in autoShotsFor, but manual edits override it
+const metaWithCov = {
+  marked: true, frames: 120, fps: 24, w: 1080, h: 1920, pan: 0,
+  centers: [0.31, 0.69], faceY: [0.25, 0.29],
+  shots: [[0, 0]], splitShots: [[0, 0]], coverage: [[24, 96, 1]],
+};
+api.setState({ d: metaWithCov, config: { allowSplit: true }, fullSplit: false, follow: true });
+const autoShots = plain(api.autoShotsFor(metaWithCov));
+assert.deepEqual(autoShots, [[0, 0], [24, 1], [96, 0]], 'Auto shots should incorporate coverage runs');
+// Now user manually sets the middle shot back to Left (0)
+api.setState({ shots: [[0, 0], [24, 0], [96, 0]], follow: true, fullSplit: false });
+assert.equal(api.effectiveModeAt(48).center, 0.31, 'Manual Left choice must override auto coverage in preview');
+assert.deepEqual(plain(api.cuts()), [[0, 0.31]], 'Manual Left choice must override auto coverage in exported cuts');
+
+// Test D: marked=true with follow=false produces consistent single-shot preview & cuts (no surprise coverage cuts)
+api.setState({ d: metaWithCov, shots: [[0, 0]], follow: false, fullSplit: false });
+assert.equal(api.effectiveModeAt(48).center, 0.31);
+assert.deepEqual(plain(api.cuts()), [[0, 0.31]]);
+
+// Test E: allowSplit=false ignores splitShots
+const metaWithSplit = { ...metaWithCov, coverage: [], shots: [[0, 0], [48, 1]], splitShots: [[0, 0], [48, 2]] };
+api.setState({ config: { allowSplit: false } });
+assert.deepEqual(plain(api.autoShotsFor(metaWithSplit)), [[0, 0], [48, 1]]);
+api.setState({ config: { allowSplit: true } });
+assert.deepEqual(plain(api.autoShotsFor(metaWithSplit)), [[0, 0], [48, 2]]);
+
+// Test F: group() never produces inverted end <= start on overlapping timestamps
+const grouped = plain(api.group([[1.0, 1.2, 'Hello.'], [0.9, 1.1, 'World.']]));
+for (const g of grouped) {
+  assert.ok(g.end > g.start, `Expected end > start, got ${g.start}..${g.end}`);
+}
+
+// Test G: sanitizeShots recovers from corrupt saved shots
+assert.deepEqual(plain(api.sanitizeShots([['bad', 9], [-5, 1]], 100)), [[0, 0]]);
+assert.deepEqual(plain(api.sanitizeShots([[10, 1], [50, 2], [20, 0]], 100)), [[0, 1], [50, 2]]);
+
+// Test H: captionFrameKey deduplicates blank and settled frames
+api.setState({ groups: [{ start: 1.0, end: 2.0, text: 'Hola', at: [1.0] }], index: 0 });
+assert.equal(api.captionFrameKey(0.1), 'blank');
+assert.equal(api.captionFrameKey(0.5), 'blank');
+assert.equal(api.captionFrameKey(1.5), api.captionFrameKey(1.8), 'Settled frames should share cache key');
+assert.notEqual(api.captionFrameKey(1.02), api.captionFrameKey(1.08), 'Animating frames should have distinct keys');
+
+// Test I: applyCoverage merges coverage-adjacent slivers (including leading) but preserves manual short cuts outside coverage
+assert.deepEqual(plain(api.applyCoverage([[0, 0], [100, 1]], [[103, 180, 0]], 200, 24)), [[0, 0], [180, 1]]);
+assert.deepEqual(plain(api.applyCoverage([[0, 0]], [[3, 180, 1]], 200, 24)), [[0, 1], [180, 0]]);
+assert.deepEqual(plain(api.applyCoverage([[0, 0], [10, 1], [14, 0]], [[100, 180, 1]], 200, 24)), [[0, 0], [10, 1], [14, 0], [100, 1], [180, 0]]);
+
+// Test J: pending debounced save flushes BEFORE load() switches timelines and load completes cleanly
+sentMessages.length = 0;
+api.setState({
+  d: { id: ['p1', 'tlA'], key: 'keyA', marked: false, frames: 120, fps: 24, w: 1080, h: 1920, pan: 0, centers: [0.31, 0.69] },
+  shots: [[0, 0]],
+});
+api.scheduleSave();
+await api.load('load', 'tlB');
+assert.equal(sentMessages[0].action, 'save', 'Pending save must flush before load');
+assert.deepEqual(plain(sentMessages[0].id), ['p1', 'tlA'], 'Flushed save must carry originating timeline id');
+assert.equal(sentMessages[0].key, 'keyA', 'Flushed save must carry originating timeline key');
+assert.equal(sentMessages[1].action, 'load', 'Load must follow flushed save');
+assert.equal(documentStub.querySelector('#status').className, '', 'Load should complete without error');
+
+console.log('studio.html JS logic tests OK');

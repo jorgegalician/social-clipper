@@ -3,6 +3,7 @@ import AVFoundation
 import Vision
 import Accelerate
 
+guard CommandLine.arguments.count > 1 else { exit(1) }
 let path = CommandLine.arguments[1]
 let asset = AVURLAsset(url: URL(fileURLWithPath: path))
 let sampleRate = 15.0
@@ -28,16 +29,20 @@ func extractAudioFeatures(asset: AVAsset, count: Int) -> [[Double]] {
 
     var samples = [Float]()
     samples.reserveCapacity(Int(Double(count) / sampleRate * pcmRate) + 4096)
+    var chunk = [Float]()
     while let sb = output.copyNextSampleBuffer() {
         guard let block = CMSampleBufferGetDataBuffer(sb) else { continue }
-        var length = 0
-        var ptr: UnsafeMutablePointer<Int8>?
-        if CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &ptr) == kCMBlockBufferNoErr,
-           let base = ptr {
-            let n = length / MemoryLayout<Float>.size
-            base.withMemoryRebound(to: Float.self, capacity: n) { fptr in
-                samples.append(contentsOf: UnsafeBufferPointer(start: fptr, count: n))
-            }
+        let totalLen = CMBlockBufferGetDataLength(block)
+        let n = totalLen / MemoryLayout<Float>.size
+        guard n > 0 else { continue }
+        let byteCount = n * MemoryLayout<Float>.size
+        if chunk.count < n { chunk = [Float](repeating: 0, count: n) }
+        let status = chunk.withUnsafeMutableBytes { dst -> OSStatus in
+            guard let base = dst.baseAddress else { return kCMBlockBufferBadPointerParameterErr }
+            return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: byteCount, destination: base)
+        }
+        if status == kCMBlockBufferNoErr {
+            samples.append(contentsOf: chunk.prefix(n))
         }
     }
     guard samples.count >= 512 else { return [] }
@@ -153,10 +158,11 @@ func extractAudioFeatures(asset: AVAsset, count: Int) -> [[Double]] {
 }
 
 let reader = try AVAssetReader(asset: asset)
-let track = asset.tracks(withMediaType: .video)[0]
+guard let track = asset.tracks(withMediaType: .video).first else { exit(1) }
 let output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+guard reader.canAdd(output) else { exit(1) }
 reader.add(output)
-reader.startReading()
+guard reader.startReading() else { exit(1) }
 
 var rows = [[[Double]]]()
 var next = 0.0
@@ -177,6 +183,7 @@ while let buffer = output.copyNextSampleBuffer() {
             guard b.width > 0.042, let l = face.landmarks, let inner = l.innerLips, let outer = l.outerLips else { continue }
             func span(_ region: VNFaceLandmarkRegion2D) -> (Double, Double) {
                 let pts = region.normalizedPoints
+                guard !pts.isEmpty else { return (0.0, 0.0) }
                 var minX = Double.infinity, maxX = -Double.infinity
                 var minY = Double.infinity, maxY = -Double.infinity
                 for p in pts {
