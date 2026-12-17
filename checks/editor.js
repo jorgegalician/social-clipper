@@ -1,0 +1,166 @@
+// Runs in the page world, using the editor's controls and rendered canvases.
+function field(selector, value) {
+  const el = $(selector);
+  el.value = value;
+  for (const type of ['input','change']) el.dispatchEvent(new Event(type, {bubbles:true}));
+}
+
+function key(key) {
+  window.dispatchEvent(new KeyboardEvent('keydown', {key,code:key===' '?'Space':'KeyX'}));
+}
+
+function checkShot(check, expected) {
+  const film = $('#footage'), ctx = film.getContext('2d');
+  const widths = [];
+  for (const [i,y] of [0.25,0.65].entries()) {
+    const row = ctx.getImageData(0,film.height*y,film.width,1).data;
+    let red=0, blue=0, white=0;
+    for (let x=0; x<row.length; x+=4) {
+      if (row[x]>180 && row[x+2]<80) red++;
+      if (row[x+2]>180 && row[x]<80) blue++;
+      if (Math.min(row[x],row[x+1],row[x+2])>200) white++;
+    }
+    const left = expected==='left' || (expected==='split' && i===0);
+    check((left?red:blue)>film.width*.75 && white>8, expected+' crop row '+i+': '+[red,blue,white]);
+    widths.push(white);
+  }
+  return widths;
+}
+
+async function verifyEditor(check, wait, report) {
+  async function jump(t, mode) {
+    seekTo(t);
+    for(let i=0;i<100 && activeV.seeking;i++) await wait(20);
+    check(!activeV.seeking && Math.abs(activeV.currentTime-t)<.04,'seek '+t);
+    return checkShot(check,mode);
+  }
+  $('#focus').click();
+  await jump(.5,'left');
+  await jump(2.5,'right');
+  await jump(4.5,'split');
+  $('#follow').click();
+  checkShot(check,'left');
+  $('#follow').click();
+  await jump(1,'left');
+  for(const [side,mode] of ['left','right','split'].entries()){
+    $('.mode-pills .m-'+side).click();
+    checkShot(check,mode);
+  }
+  $('#reset').click();
+  $('#fullSplitBtn').click();
+  check($('#split').disabled && cuts().length===1 && cuts()[0][1]==='split','full split');
+  field('#splitZoom','0.60');
+  const wide=checkShot(check,'split');
+  field('#splitZoom','0.99');
+  const close=checkShot(check,'split');
+  check(close.every((w,i)=>w>wide[i]*1.45),'split zoom '+wide+' -> '+close);
+  $('#fullSplitBtn').click();
+  checkShot(check,'left');
+  const width=$('#tlTrack').offsetWidth;
+  for(const zoom of [2,4,1]){
+    $('[data-zoom="'+zoom+'"]').click();
+    check(Math.abs($('#tlTrack').offsetWidth-width*zoom)<4,'timeline zoom '+zoom);
+  }
+  key('x');
+  check(shots.length===4 && shots[1][0]===30,'X cut');
+  checkShot(check,'right');
+  $('#removeShotBtn').click();
+  check(shots.length===3,'remove cut');
+  $('#split').click();
+  check(shots.length===4,'button cut');
+  $('#reset').click();
+  const handle=$('.tl-handle'), rect=$('#tlTrack').getBoundingClientRect();
+  handle.setPointerCapture=()=>{};
+  for(const type of ['pointerdown','pointermove','pointerup']){
+    handle.dispatchEvent(new PointerEvent(type,{pointerId:1,clientX:rect.left+rect.width*.3}));
+  }
+  check(shots[1][0]===54,'drag boundary');
+  await jump(53/30,'left');
+  await jump(54/30,'right');
+  key(' ');
+  await wait(500);
+  check(playing && playhead>2,'space start');
+  key(' ');
+  check(!playing && activeV.paused,'space pause');
+  await report('log','PASS framing, zoom, shot controls, cut boundary and keyboard');
+
+  $('#looks').click();
+  await jump(.4,'left');
+  verifyStyles(check);
+  await report('log','PASS '+styles.length+' caption styles, motion, position, size, color and visibility');
+  $('#edit').click();
+  const input=$('#lines input');
+  input.focus();
+  key('x'); key(' ');
+  check(!playing && shots.length===3,'shortcuts while editing');
+  field('#lines input','Green sky.');
+  input.blur();
+  await wait(500); // allow the 250 ms autosave to run before terminating this host
+  check(!saveTimer && !$('#status').classList.contains('error'),'autosave');
+}
+
+function verifyStyles(check) {
+  const ctx=screenCanvas.getContext('2d'), w=screenCanvas.width, h=screenCanvas.height;
+  function pixels(){
+    const data=ctx.getImageData(0,0,w,h).data;
+    let count=0,green=0,left=0,right=0,sum=0,hash=0;
+    for(let i=0;i<data.length;i+=4){
+      if(data[i+3]<30)continue;
+      const x=(i/4)%w, y=Math.floor(i/4/w);
+      count++; sum+=y;
+      hash=(Math.imul(hash,31)+i+data[i]+data[i+1]*7+data[i+2]*11+data[i+3])|0;
+      if(data[i+1]>180 && data[i]<60 && data[i+2]<60){
+        green++; if(x<w/2)left++;else right++;
+      }
+    }
+    return {count,green,left,right,y:sum/count,hash};
+  }
+  function at(t){ playhead=t; redraw(); return pixels(); }
+  check(styles.length>=24 && $('#gallery').children.length===styles.length,'style gallery');
+  const unique=new Set();
+  for(const [i,[name]] of styles.entries()){
+    $('#gallery').children[i].click();
+    check(index===i,'select '+name);
+    const early=at(.05), a=at(.4), b=at(1.4);
+    check(a.count>500 && b.count>500 && Math.abs(a.y/h-.8)<.12,name+' layout');
+    if(i!==3)check(a.hash!==b.hash,name+' word transition');
+    if(![8,15,17,21].includes(i))check(early.hash!==a.hash,name+' entry animation '+JSON.stringify([early,a]));
+    if(name==='Typewriter')check(a.count<b.count*.7,'Typewriter revealed future words');
+    unique.add(a.hash);
+  }
+  check(unique.size===styles.length,'duplicated style rendering');
+  $('#gallery').children[0].click();
+  field('#color','#00ff00');
+  const first=at(.4),second=at(1.4);
+  check(first.left>500 && first.left>first.right*4 && second.right>500 && second.right>second.left*4,'active word accent '+JSON.stringify([first,second]));
+  field('#pos','.42');
+  field('#size','.066');
+  const small=pixels();
+  field('#size','.1');
+  check(small.y<h*.45 && pixels().green>small.green*1.5,'caption controls');
+  $('#captions').click();
+  check(pixels().count===0,'captions off');
+  $('#captions').click();
+  check(pixels().count>500 && at(2.6).count===0,'caption gap');
+}
+
+async function verifyRestored(check, wait, report) {
+  check(d.pending && groups[0].text==='Green sky.' && $('#lines input').value==='Green sky.','draft transcript');
+  check(JSON.stringify(shots)==='[[0,0],[54,1],[120,2]]' && follow && !fullSplit,'draft shots');
+  check(splitZoom===.99 && index===0 && $('#size').value==='.1' && $('#pos').value==='.42'
+    && $('#color').value==='#00ff00' && $('#captions').checked,'draft style');
+  checkShot(check,'left');
+  await report('log','PASS draft restored in a fresh process');
+  $('#apply').click();
+  check(busy && !$('#cancel').hidden && !$('#loadingOverlay').hidden,'render busy state');
+  for(let i=0;i<200 && busy && parseFloat($('#loadingProgressBar').style.width)===0;i++)await wait(10);
+  check(busy && parseFloat($('#loadingProgressBar').style.width)>0,'render progress');
+  $('#cancel').click();
+  for(let i=0;i<200 && busy;i++)await wait(25);
+  check(!busy && $('#status').textContent===tr('cancelled') && $('#cancel').hidden,'render cancellation');
+  $('#apply').click();
+  for(let i=0;i<1200 && busy;i++)await wait(50);
+  check(!busy && d.name==='Verified reel','apply: '+$('#status').textContent);
+  check($('#loadingOverlay').hidden && $('#loadingProgress').hidden,'apply cleanup');
+  await report('log','PASS render cancellation, retry, Create Reel and Swift overlay encoding');
+}

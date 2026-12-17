@@ -33,3 +33,39 @@ Keep the .mov files under ~/Movies/Caption Studio. Resolve links to them. Drafts
 ## Development
 
 Built against the local Resolve Studio 21.1.1 Python SDK on Apple silicon. Requires local scripting, Resolve transcription models, Apple Swift and WebKit, and Homebrew ffmpeg and python3 in /opt/homebrew/bin. Run `bash verify.sh` to execute the automated test suite. Quit Caption Studio before rebuilding. Run `bash build.sh` then `bash install.sh` from this directory. The app installs in /Applications. The Resolve launcher and drafts stay in the current account.
+
+## Playback verification
+
+Run `bash verify.sh` in a logged-in macOS desktop session. The full suite includes a brief audible test. To run the playback, editor and media checks together, use `bash checks/playback.sh`. Use `bash checks/playback.sh --self-test` to also confirm that silent playback, missing canvas draws and reversed speaker crops fail independently. The injected faults affect only temporary copies.
+
+The probe needs macOS Screen & System Audio Recording access for the runner, Swift, Python 3 and `/opt/homebrew/bin/ffmpeg`. ScreenCaptureKit receives system audio across apps because WebKit may render in a separate process. The probe reads no microphone or screen frames, saves no captured audio and reports only aggregate counts. Pause other media and keep the test window visible. A denied capture, missing dependency or timeout fails the full suite. On a headless machine, `bash verify.sh --core` runs a partial suite.
+
+The test generates six seconds of moving video at 30 fps, with 500 Hz in the first half and 1000 Hz in the second. It runs the preview encoder in `bridge.load`, then loads the checkout's unmodified HTML in a temporary WKWebView. The host supplies synthetic Resolve data. It leaves the installed app, drafts and Resolve untouched.
+
+- Each one-second playback sample needs at least 60 matching 10 ms tone blocks and fewer than 10 wrong ones. Pause allows fewer than five of either tone. A zero count during playback can indicate silent output or failed system capture.
+- Start, resume, ruler drag and loop each need at least 22 presented frames and 22 canvas draws per second. These thresholds allow startup overhead on a 30 fps clip while catching severe stalls. The test also checks the initial position, playhead progress and agreement with media time.
+- For a failure, inspect the phase, time, fps, draws per second and both tone counts. Repeat the focused probe in isolation, then rerun the full suite after fixing the cause. The probe does not test the physical speakers, the installed bundle or every device transition.
+
+### Verification coverage
+
+The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts and configuration use a temporary root. The host replaces the external Resolve bridge with fixture responses and injects test actions into the page. A second process reopens the draft. The production build has no test command or test directory override.
+
+| Area | Default checks in `bash verify.sh` | Limits or additional checks |
+|---|---|---|
+| Playback | Captured tones, pause, resume, ruler drag, loop, frame callbacks, canvas draws and clocks | Physical speakers and device changes need a separate check |
+| Speaker selection | Simulated mouth movement through the production detector, including overlapping speech, plus face helper smoke test | Detection accuracy on real interviews needs representative footage |
+| Shots | Pixels for left, right, split, full split, follow toggle and frame before/after a cut. White marker widths measure split zoom | Live check samples rendered shot colors |
+| Timeline | X, Space, cut buttons, delete, reset, boundary drag, fit, 2× and 4× | DOM events bypass native pointer capture and OS keyboard dispatch |
+| Captions | All 24 styles, distinct pixels, entry motion where applicable, word transitions, active color, size, position, visibility and blank gaps | Pixel assertions cover selected times and properties, not exact typography |
+| Editing and persistence | Transcript input, shortcut suppression, autosave and restart with restored transcript, shots, zoom and styling | Local draft only. Live check reads back Resolve metadata |
+| Reel creation | Busy state, progress, cancel, retry, Swift PNG transport, 180-frame ProRes 4444 overlay, alpha and highlights, outgoing cut list | Default Resolve timeline operations use fixtures and Python doubles |
+| Export | Real 180×320 FFmpeg composites in H.264, HEVC and ProRes HQ, decoded caption pixels and tone frequencies, publication tests | Live Quick Export is separate |
+| Resolve | Unit tests for marks, project identity, timeline creation and rollback | Live check imports media, loads marks, creates a reel and checks tracks and all three exported files |
+
+Keep this table current when adding features. For a new regression, add a failing example that observes the output affected by the bug, then demonstrate that the corrected build passes.
+
+### Live Resolve integration (opt-in)
+
+Only run `bash checks/playback.sh --resolve` with authorization to create and export test timelines. Use an **empty local disk project named Caption Studio Verification** in Resolve Studio with scripting enabled and all three Quick Export presets available. Leave that project active throughout the run. The command checks the project before running the probe and again before importing anything. It never switches projects. A failed preflight means live coverage is unverified.
+
+This command sets the empty project to 30 fps, imports a six-second fixture, creates a source timeline and a vertical reel, saves the scratch project and runs Quick Export. It checks cuts, split and caption tracks, metadata, rendered speaker colors, caption visibility, audio tones and file properties. The test supplies a transcript for the tones. Speech recognition requires a separate spoken clip. Media and exports remain in a unique folder under `~/Movies` so Resolve can reopen them. Use a fresh empty scratch project for each run. The default suite never calls this workflow.

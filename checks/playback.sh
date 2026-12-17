@@ -1,0 +1,63 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "${1:-}" in
+  ""|--self-test|--resolve) ;;
+  *) echo "Usage: bash checks/playback.sh [--self-test|--resolve]" >&2; exit 2 ;;
+esac
+if [ "${1:-}" = --resolve ]; then
+  PYTHONPATH=. python3 checks/resolve.py --preflight
+fi
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+echo "==> WKWebView playback (brief audible tones, no microphone)"
+swiftc -D VERIFICATION main.swift -module-cache-path /tmp/caption-studio-cache checks/playback.swift -o "$tmp/probe"
+cp studio.html "$tmp/"
+/opt/homebrew/bin/ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=s=960x540:r=30:d=6 \
+  -f lavfi -i 'aevalsrc=0.035*sin(2*PI*if(lt(t\,3)\,500\,1000)*t):s=48000:d=6' \
+  -vf 'drawbox=x=0:y=0:w=480:h=490:c=red:t=fill,drawbox=x=480:y=0:w=480:h=490:c=blue:t=fill,drawbox=x=280:y=0:w=16:h=490:c=white:t=fill,drawbox=x=664:y=0:w=16:h=490:c=white:t=fill' \
+  -c:v libx264 -preset ultrafast -c:a aac "$tmp/source.mp4"
+# Feed deterministic mouth movement into the production speaker selector.
+python3 - "$tmp" <<'PY'
+import json, sys
+from pathlib import Path
+import bridge
+root = bridge.ROOT = Path(sys.argv[1])
+bridge.describe = lambda marked: dict(path=str(root/'source.mp4'), offset=0, marked=True,
+    key='abc', id=['test','clip'], name='Test', frames=180, fps=30.0, w=1080, h=1920, pan=0)
+bridge.transcribe = lambda video: [[0,1,'Red'],[1,1.9,'Blue.'],[2,2.1,'Next.'],[4,5,'Finish']]
+rows = []
+for i in range(90):
+    left = .06 if i%2 and (i<30 or i>=60) else .02
+    right = .06 if i%2 and i>=30 else .02
+    rows.append([[.3,left,.12,.1],[.7,right,.12,.1]])
+bridge.framing.analyze = lambda video,d: bridge.framing.detect(rows,d['frames'],d['fps'],d['words'],15)
+(root/'clip.json').write_text(json.dumps(bridge.load(True)))
+PY
+"$tmp/probe" "$tmp" edit
+"$tmp/probe" "$tmp" restore
+PYTHONPATH=. python3 checks/media.py "$tmp"
+
+# Require the expected failure, not just a nonzero exit from the probe.
+expect_failure() {
+  if "$tmp/probe" "$tmp" "${2:-negative}" >"$tmp/result" 2>&1 || ! grep -Fq "$1" "$tmp/result"; then
+    cat "$tmp/result" >&2
+    echo "FAIL: expected rejection for $1" >&2
+    exit 1
+  fi
+  echo "PASS: deliberately broken copy rejected ($1)"
+  tail -n 2 "$tmp/result"
+}
+
+if [ "${1:-}" = --self-test ]; then
+  sed 's/activeV.muted=false;/activeV.muted=true;/' studio.html >"$tmp/studio.html"
+  expect_failure 'start: missing or wrong audio'
+  sed 's/ctx.drawImage(activeV,/void (activeV,/' studio.html >"$tmp/studio.html"
+  expect_failure 'start: video stalled or choppy'
+  sed 's/center:d.centers\[side===1?1:0\]/center:d.centers[side===1?0:1]/' studio.html >"$tmp/studio.html"
+  expect_failure 'left crop row' crop
+fi
+
+if [ "${1:-}" = --resolve ]; then
+  PYTHONPATH=. python3 checks/resolve.py "$tmp"
+fi

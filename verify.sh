@@ -2,8 +2,12 @@
 set -eu
 cd "$(dirname "$0")"
 
+case "${1:-}" in
+  ""|--core) ;;
+  *) echo "Usage: bash verify.sh [--core]" >&2; exit 2 ;;
+esac
 echo "==> Shell syntax"
-for s in build.sh install.sh verify.sh; do
+for s in build.sh install.sh verify.sh checks/playback.sh; do
   bash -n "$s"
 done
 
@@ -60,7 +64,14 @@ assert all(len(row) == 13 for row in data['audio']), 'Expected 13 audio features
 render.verify(Path(sys.argv[2]), {'w': 1080, 'h': 1920, 'frames': 12, 'fps': 24.0}, 'prores')
 print(f"faces & ProRes 422 HQ smoke OK: {len(data['faces'])} ticks, 13 audio features/tick")
 PY
-  echo "==> All checks passed!"
+
 else
-  echo "==> Core checks passed (skipped ffmpeg media smoke test: /opt/homebrew/bin/ffmpeg not found)"
+  echo "SKIP: ffmpeg media smoke test (missing /opt/homebrew/bin/ffmpeg)"
+fi
+
+if [ "${1:-}" = --core ]; then
+  echo "PARTIAL: core checks passed. Playback and audio output were NOT verified."
+else
+  bash checks/playback.sh
+  echo "==> All checks passed, including captured playback audio"
 fi

@@ -2,7 +2,11 @@ import AppKit
 import WebKit
 typealias Dict = [String:Any]
 let fm = FileManager.default
+#if VERIFICATION
+let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+#else
 let root = fm.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Caption Studio")
+#endif
 let configURL = root.appendingPathComponent("config.json")
 let defaultExportDir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
 let resources = Bundle.main.resourceURL!
@@ -93,6 +97,9 @@ struct Failure: LocalizedError {
 }
 func json(_ obj:Any) throws -> Data {try JSONSerialization.data(withJSONObject:obj)}
 func bridge(_ action:String, _ args:Dict = [:]) throws -> Dict {
+    #if VERIFICATION
+    return try fixtureBridge(action, args)
+    #else
     var payload = args
     if payload["lang"] == nil { payload["lang"] = effectiveLang() }
     let job=Process(), input=Pipe(), output=Pipe()
@@ -119,63 +126,7 @@ func bridge(_ action:String, _ args:Dict = [:]) throws -> Dict {
     }
     if let e=d["error"] as? String {throw Failure(e, keepMovie: (d["keepMovie"] as? Bool) == true)}
     return d
-}
-
-class AudioSchemeHandler: NSObject, WKURLSchemeHandler {
-    private let ioQueue = DispatchQueue(label: "studio.audio.io", qos: .userInitiated)
-    private let lock = NSLock()
-    private var activeTasks = Set<ObjectIdentifier>()
-
-    private func isActive(_ task: WKURLSchemeTask) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return activeTasks.contains(ObjectIdentifier(task))
-    }
-
-    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-        guard let url = urlSchemeTask.request.url,
-              url.host == "draft" else {
-            urlSchemeTask.didFailWithError(Failure("Invalid audio request."))
-            return
-        }
-        let key = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let allowed = CharacterSet(charactersIn: "0123456789abcdefABCDEF")
-        guard !key.isEmpty, key.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
-            urlSchemeTask.didFailWithError(Failure("Invalid draft key."))
-            return
-        }
-        let wav = root.appendingPathComponent("Drafts/\(key)/preview-v2.wav")
-        let id = ObjectIdentifier(urlSchemeTask)
-        lock.lock(); activeTasks.insert(id); lock.unlock()
-        ioQueue.async { [weak self] in
-            guard let self = self, self.isActive(urlSchemeTask) else { return }
-            let data = try? Data(contentsOf: wav)
-            DispatchQueue.main.async {
-                guard self.isActive(urlSchemeTask) else { return }
-                self.lock.lock(); self.activeTasks.remove(id); self.lock.unlock()
-                guard let data = data else {
-                    urlSchemeTask.didFailWithError(Failure("Missing preview audio."))
-                    return
-                }
-                let headers = [
-                    "Content-Type": "audio/wav",
-                    "Content-Length": "\(data.count)",
-                    "Access-Control-Allow-Origin": "*",
-                    "Cache-Control": "no-store"
-                ]
-                if let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) {
-                    urlSchemeTask.didReceive(resp)
-                    urlSchemeTask.didReceive(data)
-                    urlSchemeTask.didFinish()
-                } else {
-                    urlSchemeTask.didFailWithError(Failure("Could not serve preview audio."))
-                }
-            }
-        }
-    }
-
-    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
-        lock.lock(); activeTasks.remove(ObjectIdentifier(urlSchemeTask)); lock.unlock()
-    }
+    #endif
 }
 
 class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
@@ -246,7 +197,6 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             let page=root.appendingPathComponent("studio.html")
             try Data(contentsOf:resources.appendingPathComponent("studio.html")).write(to:page,options:.atomic)
             let cfg=WKWebViewConfiguration()
-            cfg.setURLSchemeHandler(AudioSchemeHandler(),forURLScheme:"csaudio")
             cfg.userContentController.addScriptMessageHandler(self,contentWorld:.page,name:"studio")
             cfg.mediaTypesRequiringUserActionForPlayback=[]
             web=WKWebView(frame:.zero,configuration:cfg)
@@ -335,7 +285,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
         switch m["action"] as? String {
         case "export":
             var info=meta
-            for key in ["words","video","audio","saved"] {info.removeValue(forKey:key)}
+            for key in ["words","video","saved"] {info.removeValue(forKey:key)}
             for key in ["filename","codec","rate"] {info[key]=m[key]}
             let cfg = readStoredConfig()
             let chosen = (m["exportDir"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -394,7 +344,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
                 encoderLock.unlock()
             }
             var payload=meta
-            for key in ["words","video","audio","saved"] {payload.removeValue(forKey:key)}
+            for key in ["words","video","saved"] {payload.removeValue(forKey:key)}
             if isFinish {payload["movie"]=activeMovie.path}
             payload["style"]=m["style"]
             payload["cuts"]=m["cuts"]
@@ -450,8 +400,13 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
         }
     }
 }
+#if VERIFICATION
+runProbe()
+#else
 let delegate=Studio()
 app.delegate=delegate
 app.setActivationPolicy(.regular)
 buildMenu(lang: effectiveLang())
 app.run()
+
+#endif

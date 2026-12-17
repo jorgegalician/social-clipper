@@ -283,7 +283,6 @@ class BridgeTests(unittest.TestCase):
                     cache = root / 'Drafts' / cur['key']
                     cache.mkdir(parents=True)
                     (cache / 'preview-v2.mp4').write_bytes(b'x' * 2048)
-                    (cache / 'preview-v2.wav').write_bytes(b'x' * 128)
                     (cache / 'words.json').write_text(bad)
 
                     with mock.patch.object(bridge, 'transcribe', return_value=[[0.0, 0.5, 'Hola']]) as tr_mock, \

@@ -213,19 +213,17 @@ def load(marked=None):
     cache=ROOT/'Drafts'/d['key']
     cache.mkdir(parents=True,exist_ok=True)
     video=cache/'preview-v2.mp4'
-    audio=cache/'preview-v2.wav'
     data=cache/'words.json'
     def _valid_file(f,min_size=1):
         try: return f.is_file() and f.stat().st_size>=min_size
         except OSError: return False
-    if not _valid_file(video,1024) or not _valid_file(audio,45):
+    if not _valid_file(video,1024):
         dur=d['frames']/d['fps']
         dur_s=f'{dur:.6f}'
         coarse=max(0.0,d['offset']-2.0)
         fine=d['offset']-coarse
         tmp_id=uuid.uuid4().hex[:8]
         tmp_video=cache/f'.preview-v2.{tmp_id}.mp4'
-        tmp_audio=cache/f'.preview-v2.{tmp_id}.wav'
         try:
             subprocess.run([
                 '/opt/homebrew/bin/ffmpeg','-nostdin','-loglevel','error','-y',
@@ -234,18 +232,11 @@ def load(marked=None):
                 '-vf','scale=960:-2,fps=30,setpts=PTS-STARTPTS',
                 '-af','aresample=48000:async=1:first_pts=0,apad',
                 '-c:v','libx264','-preset','veryfast','-crf','20','-bf','0','-g','15','-pix_fmt','yuv420p',
-                '-c:a','aac','-b:a','128k','-write_tmcd','0','-metadata','timecode=00:00:00:00','-movflags','+faststart',str(tmp_video),
-                '-ss',f'{fine:.6f}','-t',dur_s,'-map','0:a:0',
-                '-af','aresample=48000:async=1:first_pts=0,apad',
-                '-c:a','pcm_s16le','-ac','2','-ar','48000',str(tmp_audio)
+                '-c:a','aac','-b:a','128k','-write_tmcd','0','-metadata','timecode=00:00:00:00','-movflags','+faststart',str(tmp_video)
             ],check=True)
             os.replace(tmp_video,video)
-            os.replace(tmp_audio,audio)
-        except Exception:
-            for tmp_f in (tmp_video,tmp_audio):
-                try: tmp_f.unlink()
-                except OSError: pass
-            raise
+        finally:
+            tmp_video.unlink(missing_ok=True)
     def _valid_words(obj):
         return (isinstance(obj,list) and bool(obj) and all(
             isinstance(w,list) and len(w)==3 and _is_num(w[0]) and _is_num(w[1]) and isinstance(w[2],str)
@@ -263,7 +254,6 @@ def load(marked=None):
         _atomic_write_text(data,json.dumps(words))
     d['words']=words
     d['video']=str(video)
-    d['audio']=str(audio)
     try:d.update(framing.analyze(video,d))
     except (OSError,ValueError,TypeError,IndexError,ZeroDivisionError,subprocess.SubprocessError):
         d.update(centers=[.32,.68],shots=[[0,0]],reliable=False)

@@ -87,7 +87,7 @@ const ctx = {
                 id: ['p1', 'tlB'], key: 'keyB', name: 'Clip B', marked: false, frames: 120, fps: 24,
                 w: 1080, h: 1920, pan: 0, centers: [0.31, 0.69], faceY: [0.25, 0.29],
                 shots: [[0, 0]], splitShots: [[0, 0]], coverage: [],
-                words: [[0.0, 1.0, 'Hola']], video: '/tmp/preview-v2.mp4', audio: '/tmp/preview-v2.wav',
+                words: [[0.0, 1.0, 'Hola']], video: '/tmp/preview-v2.mp4',
               });
             }
             return Promise.resolve(true);
@@ -121,6 +121,7 @@ vm.runInNewContext(runnable + `
   effectiveModeAt,
   cuts,
   captionFrameKey,
+  playFrom, pausePlayer, tick,
   scheduleSave,
   load,
   lock,
@@ -233,5 +234,35 @@ api.lock(false);
 assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer spinner must hide when idle');
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Loading overlay must hide when idle');
 assert.equal(documentStub.querySelector('#loadingProgress').hidden, true, 'Progress bar must reset when idle');
+
+// The MP4 supplies both sound and the clock, even after seeking or a short preview.
+const video = documentStub.querySelector('#vA');
+video.pause = () => { video.paused = true; };
+video.play = async () => {
+  assert.equal(video.muted, false);
+  video.paused = false;
+};
+video.currentTime = 0;
+video.muted = true;
+api.setState({config: {loop: true}});
+await api.playFrom(0);
+assert.equal(video.paused, false);
+assert.equal(video.loop, true);
+video.currentTime = 1.2;
+api.tick();
+assert.equal(documentStub.querySelector('#clock').textContent, '0:01 / 0:05');
+await api.playFrom(3, 4);
+assert.equal(video.currentTime, 3);
+assert.equal(video.loop, false);
+video.currentTime = 4.01;
+api.tick();
+assert.equal(video.paused, true);
+await api.playFrom(0);
+assert.equal(video.loop, true);
+api.pausePlayer();
+video.play = async () => { throw new Error('Playback denied'); };
+await api.playFrom(1);
+assert.equal(documentStub.querySelector('#play').textContent, '▶');
+assert.equal(documentStub.querySelector('#status').className, 'error');
 
 console.log('studio.html JS logic tests OK');
