@@ -7,7 +7,8 @@ if [ -e "$target" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifie
   exit 1
 fi
 stage="$(mktemp -d "../.Caption Studio.app.stage.XXXXXX")"
-trap 'rm -rf "$stage"' EXIT
+icontmp="$(mktemp -d "/tmp/caption-studio-icon.XXXXXX")"
+trap 'rm -rf "$stage" "$icontmp"' EXIT
 chmod 755 "$stage"
 app="$stage/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
@@ -15,6 +16,7 @@ cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>CaptionStudio</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleIdentifier</key><string>local.amiga.CaptionStudio</string>
 <key>CFBundleName</key><string>Caption Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
@@ -26,6 +28,14 @@ PLIST
 swiftc -O -module-cache-path /tmp/caption-studio-cache main.swift -o "$app/MacOS/CaptionStudio"
 swiftc -O -module-cache-path /tmp/caption-studio-cache faces.swift -o "$app/Resources/faces"
 cp render.py framing.py bridge.py studio.html "$app/Resources/"
+iconset="$icontmp/AppIcon.iconset"
+mkdir -p "$iconset"
+for sz in 16 32 128 256 512; do
+  sips -s format png -z "$sz" "$sz" AppIcon.png --out "$iconset/icon_${sz}x${sz}.png" >/dev/null
+  sz2=$((sz * 2))
+  sips -s format png -z "$sz2" "$sz2" AppIcon.png --out "$iconset/icon_${sz}x${sz}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$app/Resources/AppIcon.icns"
 codesign --force -s - "$stage"
 rm -rf "$target"
 mv "$stage" "$target"

@@ -123,6 +123,8 @@ vm.runInNewContext(runnable + `
   captionFrameKey,
   scheduleSave,
   load,
+  lock,
+  setProgress,
   setState(next) {
     if ('d' in next) d = next.d;
     if ('shots' in next) shots = next.shots;
@@ -216,5 +218,19 @@ assert.deepEqual(plain(sentMessages[0].id), ['p1', 'tlA'], 'Flushed save must ca
 assert.equal(sentMessages[0].key, 'keyA', 'Flushed save must carry originating timeline key');
 assert.equal(sentMessages[1].action, 'load', 'Load must follow flushed save');
 assert.equal(documentStub.querySelector('#status').className, '', 'Load should complete without error');
+assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer spinner should hide after load finishes');
+assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Workspace loading overlay should hide after load finishes');
+
+// Test K: lock() and setProgress() toggle spinners, overlay, and progress bar
+api.lock(true);
+assert.equal(documentStub.querySelector('#statusSpinner').hidden, false, 'Footer spinner must be visible while busy');
+assert.equal(documentStub.querySelector('#loadingOverlay').hidden, false, 'Loading overlay must be visible while busy');
+api.setProgress(42);
+assert.equal(documentStub.querySelector('#loadingProgress').hidden, false, 'Progress bar must be visible when percentage is set');
+assert.equal(documentStub.querySelector('#loadingProgressBar').style.width, '42%');
+api.lock(false);
+assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer spinner must hide when idle');
+assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Loading overlay must hide when idle');
+assert.equal(documentStub.querySelector('#loadingProgress').hidden, true, 'Progress bar must reset when idle');
 
 console.log('studio.html JS logic tests OK');
