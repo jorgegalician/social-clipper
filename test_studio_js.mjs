@@ -218,6 +218,7 @@ assert.deepEqual(plain(sentMessages[0].id), ['p1', 'tlA'], 'Flushed save must ca
 assert.equal(sentMessages[0].key, 'keyA', 'Flushed save must carry originating timeline key');
 assert.equal(sentMessages[1].action, 'load', 'Load must follow flushed save');
 assert.equal(documentStub.querySelector('#status').className, '', 'Load should complete without error');
+assert.equal(documentStub.querySelector('#clock').textContent, '0:00 / 0:05', 'Load should start playhead at 0:00');
 assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer spinner should hide after load finishes');
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Workspace loading overlay should hide after load finishes');
 
