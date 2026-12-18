@@ -141,6 +141,17 @@ def snapshot(timeline,d,edits):
     require(item.SetThirdPartyMetadata({'CaptionStudio.v1':value}) and
             item.GetThirdPartyMetadata('CaptionStudio.v1')==value,'Resolve could not store the editable Reel data.')
 
+def source_dimensions(media):
+    try:
+        sw,sh=map(float,str(media.GetClipProperty('Resolution')).lower().split('x'))
+        if 0<sw<math.inf and 0<sh<math.inf:return sw,sh
+    except ValueError:pass
+    return 1920.0,1080.0
+
+def minimum_split_zoom(w,h,sw,sh):
+    # Round up to the slider step so a panel never spans more than half the source.
+    return max(.55,math.ceil(200*w*sh/(h*sw))/100)
+
 def describe(marked=None):
     global source
     fps=parse_fps(t.GetSetting('timelineFrameRate'))
@@ -178,6 +189,7 @@ def describe(marked=None):
     fingerprint=[path,os.stat(path).st_mtime_ns,start,frames,fps,sfps]
     key=hashlib.sha256(json.dumps(fingerprint).encode()).hexdigest()[:20]
     return dict(id=identify(),name=t.GetName(),key=key,path=path,offset=start/sfps,frames=frames,fps=fps,
+                minSplitZoom=minimum_split_zoom(w,h,*source_dimensions(source)),
                 w=w,h=h,pan=0 if marked else v.GetProperty('Pan') or 0,record=int(left),marked=marked,
                 start=start,sfps=sfps,relative=int(left-t.GetStartFrame()))
 
@@ -293,14 +305,16 @@ def crop(clip,center,width,h=None,sw=None,sh=None):
             'Resolve could not set the shot position.')
 
 def crop_split(clip,center,w,h,sw,sh,is_top,zoom=0.68,face_y=0.28):
-    zoom=max(0.55,min(1.25,float(zoom)))
+    zoom=max(minimum_split_zoom(w,h,sw,sh),min(1.25,float(zoom)))
     rend_h=h*zoom
     half_h=rend_h/2.0
     vis_h=1.0/(2.0*zoom)
     src_top=max(0.0,min(1.0-vis_h,float(face_y)-0.42*vis_h))
     top_margin=src_top*rend_h
     scale_factor=(sw/sh)/(w/h)
-    eff_center=clamp_center(center,w,h,sw,sh,zoom)
+    radius=0.5/(scale_factor*zoom)
+    start=0.0 if is_top else 0.5
+    eff_center=max(start+radius,min(start+0.5-radius,center))
     if is_top:
         tilt=(h/2.0+top_margin)-half_h
         cb=max(0.0,(half_h-tilt)/(zoom*scale_factor))
@@ -338,11 +352,7 @@ def apply(d):
     require(isinstance(shots,list) and all(valid_cut(s) for s in shots),'Review your framing cuts.')
     bounds=[s[0] for s in shots]+[cur['frames']]
     require(not shots or (bounds[0]==0 and all(a<b for a,b in zip(bounds,bounds[1:]))),'Review your framing cuts.')
-    res_str=str(source.GetClipProperty('Resolution') or '1920x1080')
-    try:
-        sw,sh=map(float,res_str.lower().split('x'))
-        if sw<=0 or sh<=0: raise ValueError
-    except ValueError:sw,sh=1920.0,1080.0
+    sw,sh=source_dimensions(source)
     movie=Path(d['movie']).resolve() if d.get('movie') else None
     require(not movie or movie.parent==ROOT.resolve() and movie.is_file() and movie.suffix=='.mov','Missing overlay.')
     name=('Reel' if cur['marked'] else t.GetName().split(' · CS ')[0])+' · CS '+d['style']+' '+time.strftime('%H%M%S')

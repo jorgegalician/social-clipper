@@ -22,6 +22,7 @@ function checkShot(check, expected) {
     }
     const left = expected==='left' || (expected==='split' && i===0);
     check((left?red:blue)>film.width*.75 && white>8, expected+' crop row '+i+': '+[red,blue,white]);
+    if(expected==='split')check((left?blue:red)===0,'other speaker visible in split row '+i+': '+[red,blue]);
     widths.push(white);
   }
   return widths;
@@ -49,8 +50,11 @@ async function verifyEditor(check, wait, report) {
   $('#reset').click();
   $('#fullSplitBtn').click();
   check($('#split').disabled && cuts().length===1 && cuts()[0][1]==='split','full split');
-  field('#splitZoom','0.60');
+  field('#splitZoom','0.55');
   const wide=checkShot(check,'split');
+  check($('#splitZoomVal').textContent==='100%','widest split zoom label');
+  field('#splitZoom','0.68');
+  checkShot(check,'split');
   field('#splitZoom','0.99');
   const close=checkShot(check,'split');
   check(close.every((w,i)=>w>wide[i]*1.45),'split zoom '+wide+' -> '+close);
@@ -153,8 +157,10 @@ async function verifyRestored(check, wait, report) {
   await report('log','PASS draft restored in a fresh process');
   $('#apply').click();
   check(busy && !$('#cancel').hidden && !$('#loadingOverlay').hidden,'render busy state');
-  for(let i=0;i<200 && busy && parseFloat($('#loadingProgressBar').style.width)===0;i++)await wait(10);
-  check(busy && parseFloat($('#loadingProgressBar').style.width)>0,'render progress');
+  const progress=$('#loadingProgress'),fill=$('#loadingProgressBar');
+  const visibleFill=()=>fill.getBoundingClientRect().right-progress.getBoundingClientRect().left;
+  for(let i=0;i<200 && busy && visibleFill()<1;i++)await wait(10);
+  check(busy && visibleFill()>=1 && fill.offsetWidth===progress.clientWidth,'render progress without resizing');
   $('#cancel').click();
   for(let i=0;i<200 && busy;i++)await wait(25);
   check(!busy && $('#status').textContent===tr('cancelled') && $('#cancel').hidden,'render cancellation');

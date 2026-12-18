@@ -1,6 +1,44 @@
 # Caption Studio for Mac
 
+Turn a marked section of a DaVinci Resolve interview into a vertical Reel. Review the suggested shots, edit the captions, then send the result back to Resolve on a new timeline.
+
+### Choose the speaker
+
+Select a shot and switch between **Left**, **Right**, and **Split**. The preview updates without changing the rest of the sequence.
+
+![Switching a shot from MrBeast to Joe Rogan and then showing both speakers](docs/demo/speakers.gif)
+
+### Style the captions
+
+Switch styles during playback to see how each one animates the spoken words. For stacked shots, try **Middle** and a smaller size to keep the words between the speakers’ faces.
+
+![The interview keeps playing as captions switch between Bounce, Sticker, Punch, and Typewriter](docs/demo/styles.gif)
+
+<details>
+<summary>Time a brief split screen</summary>
+
+Move the cut five frames earlier, then add a second cut and play the next speaker’s close-up.
+
+![Nudging the start of a split screen and cutting back to a close-up](docs/demo/cuts.gif)
+
+</details>
+
+<details>
+<summary>Correct a line in the transcript</summary>
+
+Select a phrase to jump to its start. Edit the punctuation and replay the line to check it in context.
+
+![Adding punctuation to a question and replaying the corrected caption](docs/demo/transcript.gif)
+
+</details>
+
+Demo footage from [The Joe Rogan Experience #2527 with MrBeast](https://www.youtube.com/watch?v=rTKu9wxEFFo&t=1541s). The ten-minute demo source starts at 21:00 in the episode. It pairs alternating close-ups and holds a still frame for the person off camera. For automatic speaker framing, use a continuous wide shot with both speakers visible.
+
 ## Source and timing
+
+In Resolve, press **I** at the start of the exchange and **O** on its last frame. Here the selection runs from 04:41 to 05:20 in a ten-minute timeline. Caption Studio loads just those 39 seconds.
+
+![Resolve playhead before, inside, and after the highlighted 39-second selection](docs/demo/range.gif)
 
 Use **Source** to open a timeline in Resolve and load it in Caption Studio. The selector shows the duration of marked ranges. **Load active** follows the timeline currently open in Resolve.
 
@@ -54,11 +92,11 @@ The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts 
 |---|---|---|
 | Playback | Captured tones, pause, resume, ruler drag, loop, frame callbacks, canvas draws and clocks | Physical speakers and device changes need a separate check |
 | Speaker selection | Simulated mouth movement through the production detector, including overlapping speech, plus face helper smoke test | Detection accuracy on real interviews needs representative footage |
-| Shots | Pixels for left, right, split, full split, follow toggle and frame before/after a cut. White marker widths measure split zoom | Live check samples rendered shot colors |
+| Shots | Pixels for left, right, split, full split, follow toggle and frame before/after a cut. At minimum and default zoom, neither panel may show the opposite speaker’s color. White marker widths measure split zoom. Resolve crop bounds are checked for three source aspect ratios. | Live check samples rendered shot colors |
 | Timeline | X, Space, cut buttons, delete, reset, boundary drag, fit, 2× and 4× | DOM events bypass native pointer capture and OS keyboard dispatch |
 | Captions | All 24 styles, distinct pixels, entry motion where applicable, word transitions, active color, size, position, visibility and blank gaps | Pixel assertions cover selected times and properties, not exact typography |
 | Editing and persistence | Transcript input, shortcut suppression, autosave and restart with restored transcript, shots, zoom and styling | Local draft only. Live check reads back Resolve metadata |
-| Reel creation | Busy state, progress, cancel, retry, Swift PNG transport, 180-frame ProRes 4444 overlay, alpha and highlights, outgoing cut list | Default Resolve timeline operations use fixtures and Python doubles |
+| Reel creation | Busy state, visible progress without resizing the fill, cancel, retry, Swift PNG transport, 180-frame ProRes 4444 overlay, alpha and highlights, outgoing cut list | Default Resolve timeline operations use fixtures and Python doubles |
 | Export | Real 180×320 FFmpeg composites in H.264, HEVC and ProRes HQ, decoded caption pixels and tone frequencies, publication tests | Live Quick Export is separate |
 | Resolve | Unit tests for marks, project identity, timeline creation and rollback | Live check imports media, loads marks, creates a reel and checks tracks and all three exported files |
 

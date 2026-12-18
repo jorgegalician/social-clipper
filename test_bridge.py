@@ -173,6 +173,20 @@ class BridgeTests(unittest.TestCase):
         expected_pan = (0.5 - (1.0 / (2.0 * ((1920.0 / 1080.0) / (1080.0 / 1920.0))))) * 1080
         self.assertAlmostEqual(clip.props['Pan'], expected_pan, places=3)
 
+    def test_split_crops_stay_on_their_own_side(self):
+        with mock.patch.object(bridge, 'r', mock.Mock(SCALE_FILL=1), create=True):
+            for sw, sh in [(1280,720), (1440,1080), (2560,1080)]:
+                for top, center in [(True, .315), (False, .79)]:
+                    for requested in [.55, .56, .68, .99]:
+                        clip = FakeClip(0, 48)
+                        bridge.crop_split(clip,center,1080,1920,sw,sh,top,requested)
+                        zoom = clip.props['ZoomX']
+                        self.assertEqual(zoom, clip.props['ZoomY'])
+                        mid = .5 - clip.props['Pan'] / (1080 * zoom)
+                        radius = 1080 * sh / (2 * 1920 * sw * zoom)
+                        self.assertGreaterEqual(mid-radius, (0 if top else .5)-1e-8)
+                        self.assertLessEqual(mid+radius, (.5 if top else 1)+1e-8)
+
     def test_apply_guards_caption_append_and_rolls_back(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder) / 'real_root'

@@ -229,8 +229,14 @@ assert.equal(documentStub.querySelector('#statusSpinner').hidden, false, 'Footer
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, false, 'Loading overlay must be visible while busy');
 api.setProgress(42);
 assert.equal(documentStub.querySelector('#loadingProgress').hidden, false, 'Progress bar must be visible when percentage is set');
-assert.equal(documentStub.querySelector('#loadingProgressBar').style.width, '42%');
+const progressFill=documentStub.querySelector('#loadingProgressBar');
+assert.equal(progressFill.style.transform, 'translateX(-58%)');
+api.setProgress(-1);
+assert.equal(progressFill.style.transform, 'translateX(-100%)');
+api.setProgress(101);
+assert.equal(progressFill.style.transform, 'translateX(0%)');
 api.lock(false);
+assert.equal(progressFill.style.transform, 'translateX(-100%)');
 assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer spinner must hide when idle');
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Loading overlay must hide when idle');
 assert.equal(documentStub.querySelector('#loadingProgress').hidden, true, 'Progress bar must reset when idle');
