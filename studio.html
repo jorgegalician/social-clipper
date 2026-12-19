@@ -594,23 +594,50 @@ function draw(canvas,t,i=index,thumb=false){
  }
 }
 function clipDur(){return d?d.frames/d.fps:0}
+function seekVideo(t){
+ // WebKit can truncate a fractional boundary (e.g. 350/30) into the
+ // previous sample. Seek just inside it without changing the edit position.
+ const frame=Math.floor(t*d.fps+1e-6);
+ const target=Math.ceil(t*1e6)/1e6;
+ const now=activeV.currentTime;
+ if(Math.abs(now-target)<=.01&&Math.floor(now*d.fps+1e-6)===frame&&
+    Math.floor(now*30+1e-6)===Math.floor(target*30+1e-6))return false;
+ activeV.currentTime=target;
+ return true
+}
 function scrubVideoTo(t){
  if(!d||!activeV)return;
  if(activeV.seeking){pendingSeekT=t;return}
  pendingSeekT=null;
- if(Math.abs(activeV.currentTime-t)>0.01)activeV.currentTime=t
+ seekVideo(t)
 }
 function onVideoSeeked(){
  if(!d)return;
  if(!playing&&pendingSeekT!==null){
   const nextT=pendingSeekT;pendingSeekT=null;
-  if(Math.abs(activeV.currentTime-nextT)>0.01){activeV.currentTime=nextT;return}
+  if(seekVideo(nextT))return
  }
  if(!playing)redraw(true)
 }
+// The playback clock can cross a cut while the previous picture is still
+// visible. Use the presented picture's timestamp for both crop and draw.
+let pictureTime=null,pictureId=null;
+function stopTicks(){
+ cancelAnimationFrame(rafId);rafId=0;
+ if(pictureId!==null)activeV.cancelVideoFrameCallback(pictureId);
+ pictureId=null;pictureTime=null
+}
+function trackPicture(seq){
+ if(!activeV.requestVideoFrameCallback)return;
+ pictureId=activeV.requestVideoFrameCallback((_,frame)=>{
+  if(seq!==playSeq||!playing)return;
+  pictureTime=frame.mediaTime;
+  trackPicture(seq)
+ })
+}
 function pausePlayer(atTime=null){
  playSeq++;
- cancelAnimationFrame(rafId);rafId=0;
+ stopTicks();
  playing=false;previewEnd=null;
  activeV.pause();
  if(atTime!==null&&d){
@@ -648,14 +675,15 @@ async function playFrom(fromTime,stopAt=null){
  if(!d)return;
  const seq=++playSeq;
  const startT=Math.max(0,Math.min(clipDur()-0.005,fromTime));
- cancelAnimationFrame(rafId);rafId=0;
+ stopTicks();
  pendingSeekT=null;playhead=startT;previewEnd=stopAt;playing=true;
  $('#play').textContent='Ⅱ';
  // Keep sound, picture and captions on the same media clock, including after seeks.
  activeV.muted=false;
  activeV.loop=stopAt===null&&!!config.loop;
  try{
-  if(Math.abs(activeV.currentTime-startT)>0.01)activeV.currentTime=startT;
+  seekVideo(startT);
+  trackPicture(seq);
   await activeV.play()
  }catch(e){
   if(seq===playSeq){pausePlayer();statusKey('previewError',null,true)}
@@ -735,6 +763,19 @@ function applyCoverage(baseShots,cov,totalFrames,fps=24){
 function autoShotsFor(meta){
  const base=config.allowSplit===false?meta.shots:(meta.splitShots||meta.shots);
  return applyCoverage(base,meta.coverage,meta.frames,meta.fps||24)
+}
+function restoredShots(meta){
+ const saved=meta.saved;
+ if(!saved?.shots)return autoShotsFor(meta);
+ // Only upgrade an unmodified automatic list on a marked source. Applied
+ // reels and manual edits must keep their exact cut positions.
+ if(meta.marked&&saved.v===2&&saved.follow&&!saved.fullSplit){
+  for(const [key,old] of Object.entries(meta.previousCuts||{})){
+   const covered=base=>applyCoverage(base,meta.coverage,meta.frames,meta.fps);
+   if(JSON.stringify(saved.shots)===JSON.stringify(covered(old)))return covered(meta[key])
+  }
+ }
+ return saved.v>=2?sanitizeShots(saved.shots,meta.frames):applyCoverage(saved.shots,meta.coverage,meta.frames,meta.fps||24)
 }
 function modeForSide(side){
  const fy=d.faceY||[0.28,0.28];
@@ -1031,7 +1072,7 @@ $('#tlRuler').onpointerdown=e=>{
   ruler.onpointermove=null;ruler.onpointerup=null;ruler.onpointercancel=null;
   pendingSeekT=null;
   if(resumeAfterScrub){playFrom(playhead)}
-  else if(d){if(Math.abs(activeV.currentTime-playhead)>0.01)activeV.currentTime=playhead;syncUI()}
+  else if(d){seekVideo(playhead);syncUI()}
  }
 };
 for(const b of document.querySelectorAll('.zoom-group button')){
@@ -1087,12 +1128,15 @@ let lastScreenSig=null,lastFootageSig=null;
 function redraw(force=false){
  if(!d)return;
  const film=$('#footage');
- if(activeV.readyState>=2&&activeV.videoWidth){
-  const mode=effectiveModeAt(currentFrame());
+ if(activeV.readyState>=2&&activeV.videoWidth&&!activeV.seeking&&
+    (!playing||pictureId===null||pictureTime!==null)){
+  const time=pictureTime??activeV.currentTime;
+  const frame=Math.min(d.frames-1,Math.floor(time*d.fps+1e-6));
+  const mode=effectiveModeAt(frame);
   const modeSig=mode.kind==='split'?('s|'+mode.top+'|'+mode.bottom+'|'+mode.zoom+'|'+mode.faceYTop+'|'+mode.faceYBot):('1|'+mode.center);
-  const footSig=activeV.currentTime+'|'+modeSig+'|'+film.width+'x'+film.height;
-  if(force||activeV.seeking||footSig!==lastFootageSig){
-   if(!activeV.seeking)lastFootageSig=footSig;
+  const footSig=time+'|'+modeSig+'|'+film.width+'x'+film.height;
+  if(force||footSig!==lastFootageSig){
+   lastFootageSig=footSig;
    const ctx=film.getContext('2d');
    if(mode.kind==='split'){
     const zoom=Math.max(mode.zoom,d.minSplitZoom??.64),visH=1/(2*zoom);
@@ -1113,13 +1157,15 @@ function redraw(force=false){
    }
   }
  }
+ // A caption starting on a cut must not appear over the outgoing picture.
+ const captionTime=pictureTime??playhead;
  const showCap=$('#captions').checked;
- const fk=showCap?captionFrameKey(playhead):'off';
- const gTxt=showCap?(groups.find(g=>playhead>=g.start&&playhead<g.end)?.text??''):'';
+ const fk=showCap?captionFrameKey(captionTime):'off';
+ const gTxt=showCap?(groups.find(g=>captionTime>=g.start&&captionTime<g.end)?.text??''):'';
  const sig=showCap?(fk+'|'+index+'|'+$('#size').value+'|'+$('#pos').value+'|'+$('#color').value+'|'+screenCanvas.width+'x'+screenCanvas.height+'|'+gTxt):'off';
  if(sig!==lastScreenSig){
   lastScreenSig=sig;
-  if(showCap)draw(screenCanvas,playhead);
+  if(showCap)draw(screenCanvas,captionTime);
   else screenCanvas.getContext('2d').clearRect(0,0,screenCanvas.width,screenCanvas.height)
  }
  highlight()
@@ -1154,7 +1200,7 @@ function transcript(){
   input.oninput=()=>{g.text=input.value;redraw();scheduleSave()};div.append(b,input);$('#lines').append(div)
  })
 }
-function edits(){return {v:2,groups,index,shots,follow,fullSplit,splitZoom,captions:$('#captions').checked,size:$('#size').value,pos:$('#pos').value,color:$('#color').value}}
+function edits(){return {v:3,groups,index,shots,follow,fullSplit,splitZoom,captions:$('#captions').checked,size:$('#size').value,pos:$('#pos').value,color:$('#color').value}}
 function scheduleSave(){
  if(!d)return;
  dirty=true;exportState();
@@ -1224,7 +1270,7 @@ async function load(action="load",uid=null){
   $('#intro').hidden=true;$('nav').hidden=false;$('#dockSplitter').hidden=false;$('#timelineDock').hidden=false;
   fullSplit=!!d.saved?.fullSplit;
   splitZoom=Math.max(0.55,Math.min(1.15,Number(d.saved?.splitZoom??config.splitZoom??0.68)||0.68));
-  shots=d.saved?.shots?(d.saved.v>=2?sanitizeShots(d.saved.shots,d.frames):applyCoverage(d.saved.shots,d.coverage,d.frames,d.fps||24)):autoShotsFor(d);
+  shots=restoredShots(d);
   follow=fullSplit?true:(d.saved?.follow??(d.marked&&d.reliable));
   selectedShot=0;
   $('#captions').checked=d.saved?.captions??true;
@@ -1243,7 +1289,7 @@ async function load(action="load",uid=null){
   activeV.onloadeddata=()=>redraw(true);
   activeV.onseeked=onVideoSeeked;
   activeV.onerror=()=>d&&statusKey('previewError',null,true);
-  activeV.onloadedmetadata=()=>{if(Math.abs(activeV.currentTime-playhead)>0.01)activeV.currentTime=playhead};
+  activeV.onloadedmetadata=()=>{if(d)seekVideo(playhead)};
   activeV.src=uri;
   $('#clock').textContent=fmt(playhead)+' / '+fmt(dur);
   gallery();transcript();renderShots();tab(false,d.marked||follow);redraw();statusKey(d.marked?'readyMarked':'readyReel')

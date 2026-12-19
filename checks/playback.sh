@@ -38,9 +38,14 @@ PY
 "$tmp/probe" "$tmp" restore
 PYTHONPATH=. python3 checks/media.py "$tmp"
 
+mkdir "$tmp/held"
+cp studio.html "$tmp/held/"
+PYTHONPATH=. python3 checks/cadence.py "$tmp/held"
+"$tmp/probe" "$tmp/held" cadence
+
 # Require the expected failure, not just a nonzero exit from the probe.
 expect_failure() {
-  if "$tmp/probe" "$tmp" "${2:-negative}" >"$tmp/result" 2>&1 || ! grep -Fq "$1" "$tmp/result"; then
+  if "$tmp/probe" "${3:-$tmp}" "${2:-negative}" >"$tmp/result" 2>&1 || ! grep -Fq "$1" "$tmp/result"; then
     cat "$tmp/result" >&2
     echo "FAIL: expected rejection for $1" >&2
     exit 1
@@ -56,6 +61,8 @@ if [ "${1:-}" = --self-test ]; then
   expect_failure 'start: video stalled or choppy'
   sed 's/center:d.centers\[side===1?1:0\]/center:d.centers[side===1?0:1]/' studio.html >"$tmp/studio.html"
   expect_failure 'left crop row' crop
+  expect_failure 'held speaker panel' early "$tmp/held"
+  expect_failure 'premature crop flash' flash "$tmp/held"
 fi
 
 if [ "${1:-}" = --resolve ]; then

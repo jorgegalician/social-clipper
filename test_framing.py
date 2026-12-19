@@ -1,13 +1,33 @@
 import json, tempfile, unittest
 from pathlib import Path
 from unittest import mock
-from framing import analyze, detect
+from framing import align_panel_cuts, analyze, detect
 
 def samples(sides):
     return [[[x,.02+(.04 if i%2 and j==s else 0),.12,.1]
             for j,x in enumerate((.31,.69))] for i,s in enumerate(sides)]
 
 class FramingTests(unittest.TestCase):
+    def test_panel_alignment_requires_an_isolated_switch(self):
+        for live, expected in ((True, 30), (False, 48)):
+            with self.subTest(live=live):
+                changes = [(50, 20 if live else 0)]*60 + [(0, 900)] + [(0, 40)]*59
+                plan = dict(shots=[[0,0],[30,1]], splitShots=[[0,0],[30,2],[60,1]])
+                with mock.patch('framing.panel_changes', return_value=changes):
+                    align_panel_cuts(plan, 'preview', 96, 24)
+                self.assertEqual(plan['shots'], [[0,0],[expected,1]])
+                self.assertEqual(plan['splitShots'], [[0,0],[30,2],[60,1]])
+
+    def test_split_ignores_motion_and_distant_or_ambiguous_edits(self):
+        for events in ({30:(800,10)}, {30:(600,700),31:(500,600)},
+                       {25:(600,600)}, {27:(700,800),33:(900,600)}):
+            with self.subTest(events=events):
+                changes = [events.get(i,(5,10)) for i in range(90)]
+                plan = dict(shots=[[0,1]],splitShots=[[0,1],[30,2]])
+                with mock.patch('framing.panel_changes',return_value=changes):
+                    align_panel_cuts(plan, 'preview', 90, 30)
+                self.assertEqual(plan['splitShots'], [[0,1],[30,2]])
+
     def test_change_near_sentence(self):
         plan=detect(samples([1]*60+[0]*80),336,24,[[0,5,'Okay.'],[5.2,14,'Yes']])
         self.assertEqual(plan['shots'],[[0,1],[125,0]])

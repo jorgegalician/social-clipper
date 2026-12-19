@@ -79,6 +79,14 @@ async function verifyEditor(check, wait, report) {
     handle.dispatchEvent(new PointerEvent(type,{pointerId:1,clientX:rect.left+rect.width*.3}));
   }
   check(shots[1][0]===54,'drag boundary');
+  // 56/30 and 119/30 round down in WebKit. Jump directly to a cut,
+  // then cross it again from less than the usual 10 ms seek tolerance.
+  const original=shots;
+  shots=[[0,0],[56,1],[90,2],[119,0]];
+  await jump(56/30,'right');
+  await jump(119/30-.005,'split');
+  await jump(119/30,'left');
+  shots=original;
   await jump(53/30,'left');
   await jump(54/30,'right');
   key(' ');
@@ -146,6 +154,12 @@ function verifyStyles(check) {
   check(pixels().count===0,'captions off');
   $('#captions').click();
   check(pixels().count>500 && at(2.6).count===0,'caption gap');
+  // Simulate the clock reaching the next line before its picture arrives.
+  pictureTime=4-1/30;
+  check(at(4.01).count===0,'caption appeared on outgoing frame');
+  pictureTime=4;
+  check(at(4.01).count>500,'missing caption on incoming frame');
+  pictureTime=null;
 }
 
 async function verifyRestored(check, wait, report) {

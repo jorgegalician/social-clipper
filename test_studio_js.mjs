@@ -117,7 +117,7 @@ vm.runInNewContext(runnable + `
   group,
   sanitizeShots,
   applyCoverage,
-  autoShotsFor,
+  autoShotsFor, restoredShots,
   effectiveModeAt,
   cuts,
   captionFrameKey,
@@ -272,3 +272,13 @@ assert.equal(documentStub.querySelector('#play').textContent, '▶');
 assert.equal(documentStub.querySelector('#status').className, 'error');
 
 console.log('studio.html JS logic tests OK');
+
+const old = [[0,1],[246,0]], aligned = [[0,1],[272,0]];
+const held = {marked:true, frames:500, fps:30, shots:aligned, previousCuts:{shots:old},
+  saved:{v:2, follow:true, shots:old}};
+assert.deepEqual(plain(api.restoredShots(held)),aligned);
+assert.deepEqual(plain(api.restoredShots({...held,marked:false})),old);
+for (const saved of [{v:3},{follow:false},{fullSplit:true},{shots:[[0,1],[247,0]]}]) {
+  const draft = {...held.saved,...saved};
+  assert.deepEqual(plain(api.restoredShots({...held,saved:draft})),draft.shots);
+}

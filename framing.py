@@ -348,6 +348,74 @@ def _valid_motion_cache(obj):
         return True
     return False
 
+def panel_changes(video):
+    """Count changed luma samples per half of the 30 Hz preview, ignoring codec noise."""
+    # Transpose so each panel is contiguous. tblend omits the first frame.
+    raw = subprocess.check_output([
+        '/opt/homebrew/bin/ffmpeg', '-nostdin', '-v', 'error', '-i', str(video),
+        '-an', '-vf', 'scale=160:90,format=gray,tblend=all_mode=difference,transpose=clock',
+        '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], timeout=90)
+    panel = 80 * 90
+    changed = bytes(int(x >= 8) for x in range(256))
+    # Leave a gutter for seam bleed from scaling and compression.
+    margin = 8 * 90
+    counts = [raw[i+margin:i+panel-margin].translate(changed).count(1)
+              for i in range(0, len(raw), panel)]
+    return [(0,0), *zip(counts[::2],counts[1::2])]
+
+
+def align_panel_cuts(plan, video, frames, fps):
+    """Avoid showing a held camera or two successive cuts a few frames apart."""
+    if len(plan['shots']) < 2 and len(plan['splitShots']) < 2:
+        return
+    try:
+        changes = panel_changes(video)
+    except (OSError, subprocess.SubprocessError):
+        return  # Keep the face and audio suggestions if the optional pass fails.
+
+    # A large incoming jump must be bracketed by a stationary incoming panel
+    # before the cut and a stationary outgoing panel afterwards. Ordinary pauses
+    # in speech or motion in both halves are insufficient.
+    switches = [[], []]
+    window = 6  # 200 ms on either side at 30 fps.
+    for i in range(window+1, len(changes)-window):
+        for side in (0,1):
+            if changes[i][side] < 720:  # One eighth of the sampled panel.
+                continue
+            before, after = changes[i-window:i], changes[i:i+window]
+            if (max(x[side] for x in before) <= 2 and
+                max(x[1-side] for x in after) <= 2 and
+                sum(x[side] >= 5 for x in after) >= 3):
+                switches[side].append(round(i * fps / 30))
+
+    # An edit in a wide interview can change both speakers at once. Require
+    # a sharp, isolated spike on BOTH sides to avoid following ordinary motion.
+    shared = [min(pair) for pair in changes]
+    edits = []
+    for i in range(3, len(shared)-3):
+        if shared[i] >= 480 and shared[i] > 3*max(shared[i-3:i]+shared[i+1:i+4]):
+            edits.append(round(i * fps / 30))
+
+    for key in ('shots', 'splitShots'):
+        original = plan[key]
+        aligned = [list(shot) for shot in original]
+        for j in range(1, len(original)):
+            cut, side = original[j]
+            end = original[j+1][0] if j+1 < len(original) else frames
+            # Only snap to nearby edits (100 ms). Longer offsets are allowed
+            # exclusively for a confirmed handoff between held single cameras.
+            candidates = [f for f in edits if abs(f-cut) <= round(.1*fps)]
+            if not candidates and side != 2 and original[j-1][1] != 2:
+                candidates = [f for f in switches[side] if abs(f-cut) <= fps]
+            near = [f for f in candidates if
+                    f-aligned[j-1][0] >= round(.60*fps) and end-f >= round(.55*fps)]
+            if len(near) == 1:
+                aligned[j][0] = near[0]
+        if aligned != original:
+            plan.setdefault('previousCuts', {})[key] = original
+            plan[key] = aligned
+
+
 def analyze(video, d):
     cache = video.with_name('motion-v3.json')
     parsed = None
@@ -366,7 +434,7 @@ def analyze(video, d):
             raise ValueError('Invalid motion analysis output.')
         _atomic_write_bytes(cache, raw)
     if isinstance(parsed, dict):
-        return detect(
+        plan = detect(
             parsed.get('faces', []),
             d['frames'],
             d['fps'],
@@ -374,4 +442,7 @@ def analyze(video, d):
             sample_rate=float(parsed.get('rate', 15.0)),
             audio=parsed.get('audio'),
         )
-    return detect(parsed, d['frames'], d['fps'], d['words'])
+    else:
+        plan = detect(parsed, d['frames'], d['fps'], d['words'])
+    align_panel_cuts(plan, video, d['frames'], d['fps'])
+    return plan

@@ -72,9 +72,11 @@ Keep the .mov files under ~/Movies/Caption Studio. Resolve links to them. Drafts
 
 Built against the local Resolve Studio 21.1.1 Python SDK on Apple silicon. Requires local scripting, Resolve transcription models, Apple Swift and WebKit, and Homebrew ffmpeg and python3 in /opt/homebrew/bin. Run `bash verify.sh` to execute the automated test suite. Quit Caption Studio before rebuilding. Run `bash build.sh` then `bash install.sh` from this directory. The app installs in /Applications. The Resolve launcher and drafts stay in the current account.
 
+When a two-up edit freezes one camera while the other plays, automatic framing looks for the incoming panel to resume within one second of each suggested speaker change. It also aligns nearby automatic cuts, including split entry and exit, with isolated jumps on both sides of the source within about 100 ms. It checks the preview during loading. Existing marked drafts get the correction only when the saved cuts still match the old automatic list. Manual cuts, forced split views and applied Reel timelines keep their timing.
+
 ## Playback verification
 
-Run `bash verify.sh` in a logged-in macOS desktop session. The full suite includes a brief audible test. To run the playback, editor and media checks together, use `bash checks/playback.sh`. Use `bash checks/playback.sh --self-test` to also confirm that silent playback, missing canvas draws and reversed speaker crops fail independently. The injected faults affect only temporary copies.
+Run `bash verify.sh` in a logged-in macOS desktop session. The full suite includes a brief audible test. To run the playback, editor and media checks together, use `bash checks/playback.sh`. Use `bash checks/playback.sh --self-test` to also confirm that silent playback, missing canvas draws, reversed speaker crops and a cut to a held camera fail independently. The injected faults affect only temporary copies.
 
 The probe needs macOS Screen & System Audio Recording access for the runner, Swift, Python 3 and `/opt/homebrew/bin/ffmpeg`. ScreenCaptureKit receives system audio across apps because WebKit may render in a separate process. The probe reads no microphone or screen frames, saves no captured audio and reports only aggregate counts. Pause other media and keep the test window visible. A denied capture, missing dependency or timeout fails the full suite. On a headless machine, `bash verify.sh --core` runs a partial suite.
 
@@ -82,6 +84,7 @@ The test generates six seconds of moving video at 30 fps, with 500 Hz in the fir
 
 - Each one-second playback sample needs at least 60 matching 10 ms tone blocks and fewer than 10 wrong ones. Pause allows fewer than five of either tone. A zero count during playback can indicate silent output or failed system capture.
 - Start, resume, ruler drag and loop each need at least 22 presented frames and 22 canvas draws per second. These thresholds allow startup overhead on a 30 fps clip while catching severe stalls. The test also checks the initial position, playhead progress and agreement with media time.
+- A separate four-second two-up clip moves one panel at a time. Speech suggests switching at frame 36, but the second panel starts moving at frame 60. The probe requires the cut at 60 and samples the visible canvas for 3.4 seconds. It requires at least 75 picture changes and rejects any hold of 125 ms or more. Every canvas draw must show the wave. Even one frame of the idle grey panel fails. The self-test moves the cut back to frame 36 to reproduce a long hold and separately to frame 59 to reproduce a one-frame flash.
 - For a failure, inspect the phase, time, fps, draws per second and both tone counts. Repeat the focused probe in isolation, then rerun the full suite after fixing the cause. The probe does not test the physical speakers, the installed bundle or every device transition.
 
 ### Verification coverage
@@ -90,8 +93,8 @@ The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts 
 
 | Area | Default checks in `bash verify.sh` | Limits or additional checks |
 |---|---|---|
-| Playback | Captured tones, pause, resume, ruler drag, loop, frame callbacks, canvas draws and clocks | Physical speakers and device changes need a separate check |
-| Speaker selection | Simulated mouth movement through the production detector, including overlapping speech, plus face helper smoke test | Detection accuracy on real interviews needs representative footage |
+| Playback | Captured tones, pause, resume, ruler drag, loop, frame callbacks, canvas draws, clocks, longest visible hold and single-frame flashes during a live speaker change, caption timing against the displayed frame, exact paused frame pixels and sub-10 ms seeks across cuts | Physical speakers and device changes need a separate check |
+| Speaker selection | Simulated mouth movement through the production detector, including overlapping speech, plus face helper smoke test | Checks automatic timing against a frozen panel, split entry and exit around source edits, and preservation of custom cuts. Detection accuracy on real interviews needs representative footage |
 | Shots | Pixels for left, right, split, full split, follow toggle and frame before/after a cut. At minimum and default zoom, neither panel may show the opposite speaker’s color. White marker widths measure split zoom. Resolve crop bounds are checked for three source aspect ratios. | Live check samples rendered shot colors |
 | Timeline | X, Space, cut buttons, delete, reset, boundary drag, fit, 2× and 4× | DOM events bypass native pointer capture and OS keyboard dispatch |
 | Captions | All 24 styles, distinct pixels, entry motion where applicable, word transitions, active color, size, position, visibility and blank gaps | Pixel assertions cover selected times and properties, not exact typography |
