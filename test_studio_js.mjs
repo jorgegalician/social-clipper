@@ -121,7 +121,7 @@ vm.runInNewContext(runnable + `
   group,
   sanitizeShots,
   applyCoverage,
-  autoShotsFor, restoredShots,
+  autoShotsFor, restoredShots, restoreLayouts, initPeople, splitLabel, modeLabel, edits,
   effectiveModeAt,
   cuts,
   captionFrameKey,
@@ -298,7 +298,7 @@ await api.playFrom(1);
 assert.equal(documentStub.querySelector('#play').textContent, '▶');
 assert.equal(documentStub.querySelector('#status').className, 'error');
 
-console.log('studio.html JS logic tests OK');
+
 
 const old = [[0,1],[246,0]], aligned = [[0,1],[272,0]];
 const held = {marked:true, frames:500, fps:30, shots:aligned, previousCuts:{shots:old},
@@ -309,3 +309,52 @@ for (const saved of [{v:3},{follow:false},{fullSplit:true},{shots:[[0,1],[247,0]
   const draft = {...held.saved,...saved};
   assert.deepEqual(plain(api.restoredShots({...held,saved:draft})),draft.shots);
 }
+
+const groupClip = {...metaWithCov, coverage:[], centers:[.17,.41,.84],
+  layouts:[{frame:0,centers:[.35,.63]}, {frame:48,centers:[.17,.41,.84]}],
+  shots:[[0,1],[48,1],[72,3]]};
+groupClip.splitShots = groupClip.shots;
+groupClip.views = api.restoreLayouts(groupClip);
+api.setState({d:groupClip,shots:api.autoShotsFor(groupClip),follow:true,fullSplit:false});
+assert.equal(api.effectiveModeAt(47).center,.63);
+assert.equal(api.effectiveModeAt(48).center,.41);
+assert.equal(api.effectiveModeAt(72).center,.84);
+assert.deepEqual(plain(api.cuts()),[[0,.63],[48,.41],[72,.84]]);
+api.setState({fullSplit:true});
+assert.deepEqual(plain(api.cuts()).map(c=>c.slice(0,4)),[[0,'split',.35,.63],[48,'split',.17,.84]]);
+groupClip.views[1].centers.push(.55);
+api.setState({fullSplit:false,shots:[[0,0],[48,4],[96,2]]});
+const reopened = {...groupClip,saved:plain(api.edits())};
+reopened.views = api.restoreLayouts(reopened);
+api.setState({d:reopened,shots:api.restoredShots(reopened)});
+assert.equal(api.effectiveModeAt(48).center,.55);
+assert.equal(api.effectiveModeAt(96).kind,'split');
+assert.equal(groupClip.layouts[1].centers.length,3);
+
+// Test L: customizable double-shot labels reflect names, order, and P1/P2 fallbacks
+const pairClip = {
+  ...metaWithCov,
+  fps: 30,
+  frames: 150,
+  centers: [0.17, 0.41, 0.84],
+  layouts: [{ frame: 0, centers: [0.17, 0.41, 0.84] }],
+  shots: [[0, 2, [0, 2]], [60, 2, [2, 0]], [90, 2, [0, 1]]],
+  splitShots: [[0, 2, [0, 2]]],
+  coverage: [],
+  saved: { v: 5, people: [{ name: 'Ana', active: true }, { name: 'Luna', active: true }, { name: '', active: true }] },
+};
+pairClip.views = api.restoreLayouts(pairClip);
+api.initPeople(pairClip);
+api.setState({ d: pairClip, shots: pairClip.shots, follow: true, fullSplit: false });
+assert.equal(api.splitLabel(pairClip.views[0], [0, 1]), 'Ana / Luna');
+assert.equal(api.splitLabel(pairClip.views[0], [1, 0]), 'Luna / Ana');
+assert.equal(api.splitLabel(pairClip.views[0], [0, 2]), 'Ana / P3');
+assert.equal(api.splitLabel(pairClip.views[0], [2, 0]), 'P3 / Ana');
+assert.equal(api.modeLabel(2, 0, [0, 2]), 'Ana / P3');
+assert.equal(api.modeLabel(2, 60, [2, 0]), 'P3 / Ana');
+assert.equal(api.effectiveModeAt(60).top, 0.84);
+assert.equal(api.effectiveModeAt(60).bottom, 0.17);
+assert.equal(api.effectiveModeAt(90).top, 0.17);
+assert.equal(api.effectiveModeAt(90).bottom, 0.41);
+
+console.log('studio.html JS logic tests OK');

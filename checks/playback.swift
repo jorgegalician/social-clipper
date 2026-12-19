@@ -12,7 +12,10 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
     let studio = Studio()
     var capture: SCStream!
     var window: NSWindow!
-    var low = 0, high = 0
+    var low = 0, high = 0, clicks = 0, dropouts = 0, distorted = 0
+    var seenTone = false, inGap = false, toneBlocks = 0
+    var prevSample: Float = 0
+    var hasPrev = false
     var samples = [Float]()
 
     func stream(_ stream: SCStream, didStopWithError error: Error) { fail(error.localizedDescription) }
@@ -26,13 +29,32 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         guard CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: size, destination: &block) == 0
             else { fail("audio read failed") }
         for sample in block {
+            // A 0.035-peak 1000 Hz sine at 48 kHz has max step 0.0046; >0.015 catches pops/clicks.
+            if hasPrev && abs(sample - prevSample) > 0.015 { clicks += 1 }
+            prevSample = sample
+            hasPrev = true
             samples.append(sample)
             if samples.count == 480 {
                 // Require a dominant tone so unrelated system audio cannot easily count.
                 let rms = sqrt(Double(samples.reduce(Float(0)) { $0 + $1*$1 }) / 480)
                 let threshold = max(0.003, rms * 1.15)
-                if amplitude(500) > threshold { low += 1 }
-                if amplitude(1000) > threshold { high += 1 }
+                let amp500 = amplitude(500), amp1000 = amplitude(1000)
+                let active = amp500 > threshold || amp1000 > threshold
+                if amp500 > threshold { low += 1 }
+                if amp1000 > threshold { high += 1 }
+                if active {
+                    if inGap { dropouts += 1; inGap = false }
+                    seenTone = true
+                    toneBlocks += 1
+                    // Skip first 2 blocks (fade-in/settling), then reject harmonic/artifact distortion.
+                    if toneBlocks > 2 && rms > 0.005 {
+                        let toneRms = max(amp500, amp1000) / sqrt(2.0)
+                        let residual = sqrt(max(0.0, rms*rms - toneRms*toneRms)) / rms
+                        if residual > 0.25 { distorted += 1 }
+                    }
+                } else if seenTone && rms < 0.003 {
+                    inGap = true
+                }
                 samples.removeAll(keepingCapacity: true)
             }
         }
@@ -52,8 +74,9 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         switch body["action"] as? String {
         case "phase": reply(CommandLine.arguments[2],nil)
         case "meter":
-            reply([low,high],nil)
-            low = 0; high = 0
+            reply([low,high,clicks,dropouts,distorted],nil)
+            low = 0; high = 0; clicks = 0; dropouts = 0; distorted = 0
+            seenTone = false; inGap = false; toneBlocks = 0; hasPrev = false
         case "log": print(body["text"] ?? ""); reply(true,nil)
         case "fail": fail(body["text"] as? String ?? "unknown")
         case "pass": print("PASS playback"); exit(0)

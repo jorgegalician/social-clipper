@@ -4,7 +4,13 @@ Turn a marked section of a DaVinci Resolve interview into a vertical Reel. Revie
 
 ### Choose the speaker
 
-Select a shot and switch between **Left**, **Right**, and **Split**. The preview updates without changing the rest of the sequence.
+Open **People** to review suggested participants. Click a name to rename it. Choose **+ Add speaker** and click a face in the original frame. The wide image stays still during playback for identification. Pause or scrub to update it. The vertical preview keeps playing.
+
+Use the time buttons to switch camera views. The app initially matches seats in left-to-right order across views. For example, [Amiga, hablemos](https://www.youtube.com/watch?v=tFtmx5T4V10&t=65s) widens from two to three seats around 1:14. If the order changes, choose **Position** and click another name in the picture to swap identities in that view. Click a face instead to move the crop. **Place here** links an existing person to another view.
+
+**Remove** excludes a person throughout the clip. Review affected shots in **Framing**. A missing person falls back to the first available seat or a center crop when nobody is active. **Restore** brings the person back without undoing other edits. Exclusion leaves the source audio and transcript intact. **Reset to auto** resets cuts and keeps people, positions and exclusions.
+
+Choose a name for each shot in **Framing**. For **Split**, choose any ordered top and bottom pair (e.g. `Ana / Luna`, `Luna / Ana`, or `P1 / P3`) and use **⇅** to flip top and bottom. **Full split** lets you set the pair per camera view. With fewer than two active people the preview and Reel use one crop.
 
 ![Switching a shot from MrBeast to Joe Rogan and then showing both speakers](docs/demo/speakers.gif)
 
@@ -32,7 +38,7 @@ Select a phrase to jump to its start. Edit the punctuation and replay the line t
 
 </details>
 
-Demo footage from [The Joe Rogan Experience #2527 with MrBeast](https://www.youtube.com/watch?v=rTKu9wxEFFo&t=1541s). The ten-minute demo source starts at 21:00 in the episode. It pairs alternating close-ups and holds a still frame for the person off camera. For automatic speaker framing, use a continuous wide shot with both speakers visible.
+Demo footage from [The Joe Rogan Experience #2527 with MrBeast](https://www.youtube.com/watch?v=rTKu9wxEFFo&t=1541s). The ten-minute demo source starts at 21:00 in the episode. It pairs alternating close-ups and holds a still frame for the person off camera. For automatic speaker framing, use a continuous wide shot with speakers visible.
 
 ## Source and timing
 
@@ -42,7 +48,7 @@ In Resolve, press **I** at the start of the exchange and **O** on its last frame
 
 Use **Source** to open a timeline in Resolve and load it in Social Clipper. The selector shows the duration of marked ranges. **Load active** follows the timeline currently open in Resolve.
 
-Automatic framing runs first and shows all shots on a horizontal timeline with a speech activity strip underneath. Drag any handle between two blocks to stretch one shot and shorten its neighbor without creating gaps. Click the ruler to scrub, click a shot to select it in the Shot Inspector (to switch between **Left**, **Right**, or **Split**, nudge its cut, or remove it), or double-click a shot (or press **X**) to split it. Use **Full split** to apply top/bottom split screen to the whole clip, and toggle **Suggest split screen when both speak** in Settings to include or disable automatic split-screen suggestions (saved in `config.json`; takes effect on next load or **Reset to auto**). With a fixed two-seat camera, auto framing favors the visible host if only one seat has a detectable face for at least 1.2 seconds; manual Left/Right/Split edits override the automatic suggestion. Check the preview when hosts turn away or leave the picture.
+Automatic framing runs first and shows all shots on a horizontal timeline with a speech activity strip underneath. Drag any handle between two blocks to stretch one shot and shorten its neighbor without creating gaps. Click the ruler to scrub, click a shot to select it in the Shot Inspector (to choose a speaker or **Split**, nudge its cut, or remove it), or double-click a shot (or press **X**) to split it. Use **Full split** to apply top/bottom split screen to the whole clip, and toggle **Suggest split screen when both speak** in Settings to include or disable automatic split-screen suggestions (saved in `config.json`; takes effect on next load or **Reset to auto**). With a fixed two-seat camera, auto framing favors the visible host if only one seat has a detectable face for at least 1.2 seconds; manual shot edits override the automatic suggestion. Check the preview when hosts turn away or leave the picture.
 
 Video preview loops by default. Toggle the loop button in the player bar (or in Settings) to stop looping. Language follows macOS by default and can be switched between System, Spanish, and English in Settings. Preferences are saved in `~/Movies/Social Clipper/config.json`.
 
@@ -56,7 +62,7 @@ New Reels carry their applied transcript, style and framing settings in Resolve 
 
 1. On the Resolve Edit page, click the episode timeline. Press **I** on the first frame you want and **O** on the last.
 2. Open Social Clipper from Applications or Workspace → Scripts. If it is already open, click **Load I/O**. The app reads timeline marks, not the source viewer.
-3. In **Framing**, check **Follow the speaker**. Click a shot to select it, then use the Shot Inspector to switch **Left**, **Right**, or **Split**, or nudge/remove the cut. Drag the playhead and choose **+ Cut at playhead (X)** to add a cut. **Reset to auto** discards your framing changes.
+3. In **Framing**, check **Follow the speaker**. Click a shot to select it, then use the Shot Inspector to choose a speaker or **Split**, or nudge/remove the cut. Drag the playhead and choose **+ Cut at playhead (X)** to add a cut. **Reset to auto** regenerates the cuts.
 4. Choose a style and review the transcript, or uncheck **Captions**. Click **Create Reel**. Keep the same timeline and marks until the app finishes.
 5. Your new vertical timeline opens in Resolve. The first video track and audio are continuous. **SC · Framing** contains editable video cuts. **Social Clipper** contains the caption overlay. Save your project. To make another Reel, reopen the full episode and repeat.
 
@@ -64,7 +70,7 @@ For an existing vertical Reel, clear the timeline marks and click **Load active*
 
 ## Scope
 
-Mark up to three minutes inside one continuous normal-speed camera clip with embedded speech. The Reel uses original camera audio and video. Additional audio, effects, grading, transitions and edits from the episode timeline are not copied. Use a project with the same frame rate as its source timeline. Framing estimates who is talking from mouth movement and transcript timing. It assumes two seated speakers on opposite sides of a fixed wide shot. Check cuts around laughter, overlapping voices, profile views and pauses. Transcription can mishear words. Corrections persist by source range. Changing the word count redistributes timing within a phrase.
+Mark up to three minutes inside one continuous normal-speed camera clip with embedded speech. The Reel uses original camera audio and video. Additional audio, effects, grading, transitions and edits from the episode timeline are not copied. Use a project with the same frame rate as its source timeline. Framing estimates who is talking from mouth movement and transcript timing. Use clearly separated seated speakers in a wide shot. Group framing follows sustained lip movement and detects persistent changes in seating. Check suggested identities after camera changes. People crossing, stacked grids and moving cameras may need manual corrections. Check cuts around laughter, overlapping voices, profile views and pauses. Transcription can mishear words. Corrections persist by source range. Changing the word count redistributes timing within a phrase.
 
 Keep the .mov files under ~/Movies/Social Clipper. Resolve links to them. Drafts there include a local video preview and timeline-specific edits. A 24-second Reel used about 110 MB per style. To archive or move the project, include the overlay media.
 
@@ -76,14 +82,14 @@ When a two-up edit freezes one camera while the other plays, automatic framing l
 
 ## Playback verification
 
-Run `bash verify.sh` in a logged-in macOS desktop session. The full suite includes a brief audible test. To run the playback, editor and media checks together, use `bash checks/playback.sh`. Use `bash checks/playback.sh --self-test` to also confirm that silent playback, missing canvas draws, reversed speaker crops and a cut to a held camera fail independently. The injected faults affect only temporary copies.
+Run `bash verify.sh` in a logged-in macOS desktop session. The full suite includes a brief audible test. To run the playback, editor and media checks together, use `bash checks/playback.sh`. Use `bash checks/playback.sh --self-test` to also confirm that silent playback, injected audio pops/clicks, missing canvas draws, reversed speaker crops, a third speaker incorrectly mapped to the first, and a cut to a held camera fail independently. The injected faults affect only temporary copies.
 
 The probe needs macOS Screen & System Audio Recording access for the runner, Swift, Python 3 and `/opt/homebrew/bin/ffmpeg`. ScreenCaptureKit receives system audio across apps because WebKit may render in a separate process. The probe reads no microphone or screen frames, saves no captured audio and reports only aggregate counts. Pause other media and keep the test window visible. A denied capture, missing dependency or timeout fails the full suite. On a headless machine, `bash verify.sh --core` runs a partial suite.
 
 The test generates six seconds of moving video at 30 fps, with 500 Hz in the first half and 1000 Hz in the second. It runs the preview encoder in `bridge.load`, then loads the checkout's unmodified HTML in a temporary WKWebView. The host supplies synthetic Resolve data. It leaves the installed app, drafts and Resolve untouched.
 
 - Each one-second playback sample needs at least 60 matching 10 ms tone blocks and fewer than 10 wrong ones. Pause allows fewer than five of either tone. A zero count during playback can indicate silent output or failed system capture.
-- Start, resume, ruler drag and loop each need at least 22 presented frames and 22 canvas draws per second. These thresholds allow startup overhead on a 30 fps clip while catching severe stalls. The test also checks the initial position, playhead progress and agreement with media time.
+- Start, resume, ruler drag and loop each need at least 22 presented frames and 22 canvas draws per second. The probe reports the time to the first presented frame to help diagnose startup delays. The original and updated checkouts both occasionally showed only 19–20 pictures in the first second on a virtual output. These runs fail the same 22 fps check. The test also checks the initial position, playhead progress and agreement with media time.
 - A separate four-second two-up clip moves one panel at a time. Speech suggests switching at frame 36, but the second panel starts moving at frame 60. The probe requires the cut at 60 and samples the visible canvas for 3.4 seconds. It requires at least 75 picture changes and rejects any hold of 125 ms or more. Every canvas draw must show the wave. Even one frame of the idle grey panel fails. The self-test moves the cut back to frame 36 to reproduce a long hold and separately to frame 59 to reproduce a one-frame flash.
 - For a failure, inspect the phase, time, fps, draws per second and both tone counts. Repeat the focused probe in isolation, then rerun the full suite after fixing the cause. The probe does not test the physical speakers, the installed bundle or every device transition.
 
@@ -94,8 +100,10 @@ The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts 
 | Area | Default checks in `bash verify.sh` | Limits or additional checks |
 |---|---|---|
 | Preview audio | Decoded AAC levels at both ends of a 500 Hz tone cut at peak amplitude, with zero, short and long seeks. Checks attenuation through 15 ms, full level after the 35 ms cubic fade-in and the 5 ms fade-out | Preview only. Resolve uses the source audio |
-| Playback | Captured tones, pause, resume, ruler drag, loop, external/media-key play and pause sync, frame callbacks, canvas draws, clocks, longest visible hold and single-frame flashes during a live speaker change, caption timing against the displayed frame, exact paused frame pixels and sub-10 ms seeks across cuts | Physical speakers and device changes need a separate check |
+| Playback | Captured tones, zero audio pops/clicks (`|Δsample| <= 0.015`), zero mid-playback dropouts, residual THD/distortion check (`<= 1` block above 25%), bounded startup (`< 600 ms`), pause, resume, ruler drag, loop, external/media-key play and pause sync, frame callbacks, canvas draws, clocks, longest visible hold and single-frame flashes during a live speaker change, caption timing against the displayed frame, exact paused frame pixels and sub-10 ms seeks across cuts | Physical speakers and device changes need a separate check |
 | Speaker selection | Simulated mouth movement through the production detector, including overlapping speech, plus face helper smoke test | Checks automatic timing against a frozen panel, split entry and exit around source edits, and preservation of custom cuts. Detection accuracy on real interviews needs representative footage |
+| Group framing | Synthetic two-to-three-to-four seat changes, transient faces, canvas pixels immediately before and after the two-to-three camera change and on the guest, edited guest position and cut data after reopening in a new process, and manually added third and fourth crops | Check speaker choices on real footage. Live group exports are unverified. |
+| People | Leftmost tab, click to add, per-view identity swaps, rename, exclude, restore, reset, choose and swap split pairs with `Name / Name` or `P1 / P2` labels, new-process persistence | Automatic suggestions use seating order and lip motion. Review identity changes by hand. |
 | Shots | Pixels for left, right, split, full split, follow toggle and frame before/after a cut. At minimum and default zoom, neither panel may show the opposite speaker’s color. White marker widths measure split zoom. Resolve crop bounds are checked for three source aspect ratios. | Live check samples rendered shot colors |
 | Timeline | X, Space, cut buttons, delete, reset, boundary drag, fit, 2× and 4× | DOM events bypass native pointer capture and OS keyboard dispatch |
 | Captions | All 24 styles, distinct pixels, entry motion where applicable, word transitions, active color, size, position, visibility and blank gaps | Pixel assertions cover selected times and properties, not exact typography |

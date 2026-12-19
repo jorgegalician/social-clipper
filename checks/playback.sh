@@ -38,6 +38,12 @@ PY
 "$tmp/probe" "$tmp" restore
 PYTHONPATH=. python3 checks/media.py "$tmp"
 
+mkdir "$tmp/group"
+cp studio.html "$tmp/group/"
+PYTHONPATH=. python3 checks/group.py "$tmp/group"
+"$tmp/probe" "$tmp/group" group
+"$tmp/probe" "$tmp/group" group-restore
+
 mkdir "$tmp/held"
 cp studio.html "$tmp/held/"
 PYTHONPATH=. python3 checks/cadence.py "$tmp/held"
@@ -57,10 +63,14 @@ expect_failure() {
 if [ "${1:-}" = --self-test ]; then
   sed 's/activeV.muted=false;/activeV.muted=true;/' studio.html >"$tmp/studio.html"
   expect_failure 'start: missing or wrong audio'
+  sed 's/await activeV.play()/await activeV.play();setTimeout(()=>{const c=new AudioContext(),b=c.createBuffer(1,48,48000),d=b.getChannelData(0);d[10]=0.05;d[11]=-0.05;const s=c.createBufferSource();s.buffer=b;s.connect(c.destination);s.start();setTimeout(()=>c.close(),200)},400)/' studio.html >"$tmp/studio.html"
+  expect_failure 'start: audio pops/clicks'
   sed 's/ctx.drawImage(activeV,/void (activeV,/' studio.html >"$tmp/studio.html"
   expect_failure 'start: video stalled or choppy'
-  sed 's/center:d.centers\[side===1?1:0\]/center:d.centers[side===1?0:1]/' studio.html >"$tmp/studio.html"
+  sed 's/const index=speakerIndex(side);/const index=side===1?0:1;/' studio.html >"$tmp/studio.html"
   expect_failure 'left crop row' crop
+  sed 's/const index=speakerIndex(side);/const index=side===3?0:speakerIndex(side);/' studio.html >"$tmp/group/studio.html"
+  expect_failure 'group crop at frame 150' group-restore "$tmp/group"
   expect_failure 'held speaker panel' early "$tmp/held"
   expect_failure 'premature crop flash' flash "$tmp/held"
   sed "s/activeV.addEventListener('play',onVideoPlay);//" studio.html >"$tmp/studio.html"

@@ -28,8 +28,8 @@
       };
       $('#play').click();
       // Exclude decoder startup. The start phase separately bounds startup time.
-      for (let i=0; i<100 && activeV.currentTime<.2; i++) await wait(10);
-      check(activeV.currentTime>=.2 && activeV.currentTime<.6,'cadence startup');
+      for (let i=0; i<100 && (activeV.currentTime<.2 || (pictureTime??0)<=0); i++) await wait(10);
+      check(activeV.currentTime>=.2 && activeV.currentTime<.8,'cadence startup');
       let last=ctx.getImageData(200,300,100,1).data, changed=0, longest=0;
       const start=performance.now();
       let previous=start;
@@ -67,6 +67,11 @@
       await report('log','PASS exact paused frame pixels');
       return report('pass','');
     }
+    if (phase==='group' || phase==='group-restore') {
+      await verifyGroup(check,wait,phase==='group-restore');
+      await report('log','PASS '+phase+' camera change, guest pixels and cut positions');
+      return report('pass','');
+    }
     if (phase==='crop') {
       checkShot(check,'left');
       return report('pass','');
@@ -76,8 +81,8 @@
       return report('pass','');
     }
     const toggle = () => $('#play').click();
-    let frames = 0, draws = 0;
-    function frame() { frames++; activeV.requestVideoFrameCallback(frame); }
+    let frames = 0, draws = 0, firstFrame;
+    function frame() { if(!frames)firstFrame=performance.now(); frames++; activeV.requestVideoFrameCallback(frame); }
     activeV.requestVideoFrameCallback(frame);
     const ctx = $('#footage').getContext('2d');
     const draw = ctx.drawImage.bind(ctx);
@@ -92,25 +97,38 @@
       const t = playhead, fps = frames/elapsed, paints = draws/elapsed;
       const levels = await report('meter','');
       await report('log', name+' t='+t.toFixed(2)+' fps='+fps.toFixed(1)+' draws/s='+paints.toFixed(1)
-        +' tone blocks (500/1000 Hz)='+levels.join('/'));
-      check(Math.abs(t-expected)<0.35, name+': wrong playhead');
+        +(frames?' first frame ms='+Math.round(firstFrame-start):'')+' tone blocks (500/1000 Hz)='+levels[0]+'/'+levels[1]+' clicks='+levels[2]+' dropouts='+levels[3]+' distorted='+levels[4]);
+      // A slow start can coincide with a missing tone. Report both failures.
+      const failures=[];
+      if(!(Math.abs(t-expected)<0.35))failures.push(name+': wrong playhead');
       if (tone===null) {
-        check(!playing && activeV.paused && Math.max(...levels)<5, name+': still playing');
+        check(!failures.length,failures.join(', '));
+        check(!playing && activeV.paused && Math.max(levels[0],levels[1])<5, name+': still playing');
         return;
       }
-      check(playing && !activeV.paused && Math.abs(t-activeV.currentTime)<0.12, name+': clock drift');
-      check(fps>=22 && paints>=22, name+': video stalled or choppy');
-      check(levels[tone]>=60 && levels[1-tone]<10, name+': missing or wrong audio');
+      if(!(playing && !activeV.paused && Math.abs(t-activeV.currentTime)<0.12))failures.push(name+': clock drift');
+      if(!(fps>=22 && paints>=22))failures.push(name+': video stalled or choppy');
+      if(!(levels[tone]>=60 && levels[1-tone]<10))failures.push(name+': missing or wrong audio');
+      if(levels[2]>0)failures.push(name+': audio pops/clicks ('+levels[2]+')');
+      if(levels[3]>0)failures.push(name+': audio dropouts ('+levels[3]+')');
+      if(levels[4]>1)failures.push(name+': audio distortion ('+levels[4]+' blocks)');
+      check(!failures.length,failures.join(', '));
     }
 
     toggle();
-    await measure('start',0,1);
+    const start0 = performance.now();
+    for (let i=0; i<60 && (activeV.currentTime<0.05 || (pictureTime??0)<=0); i++) await wait(10);
+    const startupMs = Math.round(performance.now()-start0);
+    await report('log', 'startup ms='+startupMs);
+    check(startupMs<600 && activeV.currentTime>=0.05, 'start: slow startup '+startupMs+' ms');
+    await measure('start',0,activeV.currentTime+1);
     toggle();
-    await wait(250);
+    await wait(350);
     await measure('pause',null,playhead);
     const resumeAt = playhead;
     toggle();
-    await measure('resume',0,resumeAt+1);
+    for (let i=0; i<40 && activeV.currentTime<=resumeAt+0.02; i++) await wait(10);
+    await measure('resume',0,activeV.currentTime+1);
     // Synthetic pointer events cannot acquire native capture. Keep all scrub handlers intact.
     const ruler = $('#tlRuler');
     ruler.setPointerCapture = () => {};
@@ -121,8 +139,8 @@
     drag('pointerdown', 1);
     for (let i=0; i<=20; i++) drag('pointermove', 1+i/8);
     drag('pointerup', 3.5);
-    await wait(200);
-    await measure('seek',1,4.7);
+    for (let i=0; i<60 && (activeV.seeking || activeV.currentTime<3.55 || (pictureTime??0)<3.5); i++) await wait(10);
+    await measure('seek',1,activeV.currentTime+1);
     seekTo(5.5);
     for (let i=0; i<80 && playhead>1; i++) await wait(20);
     check(playhead<0.5 && playing, 'loop did not return to start');
