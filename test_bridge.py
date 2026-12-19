@@ -274,9 +274,9 @@ class BridgeTests(unittest.TestCase):
             new_tl = proj.GetCurrentTimeline()
             self.assertEqual(res['id'], ['proj-1', 'orig-copy'])
             self.assertEqual(new_tl.GetTrackCount('video'), 4)
-            self.assertEqual(new_tl.GetTrackName('video', 2), 'VCS · Framing')
-            self.assertEqual(new_tl.GetTrackName('video', 3), 'VCS · Split Top')
-            self.assertEqual(new_tl.GetTrackName('video', 4), 'Video Clip Studio')
+            self.assertEqual(new_tl.GetTrackName('video', 2), 'SC · Framing')
+            self.assertEqual(new_tl.GetTrackName('video', 3), 'SC · Split Top')
+            self.assertEqual(new_tl.GetTrackName('video', 4), 'Social Clipper')
 
     @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(), 'requires FFmpeg')
     def test_preview_softens_both_audio_edges(self):

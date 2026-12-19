@@ -1,13 +1,13 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-target="../Video Clip Studio.app"
-if [ -e "$target" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$target/Contents/Info.plist" 2>/dev/null || true)" != local.amiga.VideoClipStudio ]; then
+target="../Social Clipper.app"
+if [ -e "$target" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$target/Contents/Info.plist" 2>/dev/null || true)" != local.amiga.SocialClipper ]; then
   echo "Error: $target belongs to another app; refusing to overwrite." >&2
   exit 1
 fi
-stage="$(mktemp -d "../.Video Clip Studio.app.stage.XXXXXX")"
-icontmp="$(mktemp -d "/tmp/video-clip-studio-icon.XXXXXX")"
+stage="$(mktemp -d "../.Social Clipper.app.stage.XXXXXX")"
+icontmp="$(mktemp -d "/tmp/social-clipper-icon.XXXXXX")"
 trap 'rm -rf "$stage" "$icontmp"' EXIT
 chmod 755 "$stage"
 app="$stage/Contents"
@@ -15,18 +15,18 @@ mkdir -p "$app/MacOS" "$app/Resources"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>VideoClipStudio</string>
+<key>CFBundleExecutable</key><string>SocialClipper</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
-<key>CFBundleIdentifier</key><string>local.amiga.VideoClipStudio</string>
-<key>CFBundleName</key><string>Video Clip Studio</string>
+<key>CFBundleIdentifier</key><string>local.amiga.SocialClipper</string>
+<key>CFBundleName</key><string>Social Clipper</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleLocalizations</key><array><string>en</string><string>es</string></array>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-swiftc -O -module-cache-path /tmp/video-clip-studio-cache main.swift -o "$app/MacOS/VideoClipStudio"
-swiftc -O -module-cache-path /tmp/video-clip-studio-cache faces.swift -o "$app/Resources/faces"
+swiftc -O -module-cache-path /tmp/social-clipper-cache main.swift -o "$app/MacOS/SocialClipper"
+swiftc -O -module-cache-path /tmp/social-clipper-cache faces.swift -o "$app/Resources/faces"
 cp render.py framing.py bridge.py studio.html "$app/Resources/"
 iconset="$icontmp/AppIcon.iconset"
 mkdir -p "$iconset"

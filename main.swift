@@ -5,7 +5,7 @@ let fm = FileManager.default
 #if VERIFICATION
 let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 #else
-let root = fm.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Video Clip Studio")
+let root = fm.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Social Clipper")
 #endif
 let configURL = root.appendingPathComponent("config.json")
 let defaultExportDir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
@@ -71,7 +71,7 @@ func buildMenu(lang: String) {
     let isEs = lang == "es"
     let menu = NSMenu()
     let items: [(String, [(String, String, String)])] = [
-        ("Video Clip Studio", [(isEs ? "Salir de Video Clip Studio" : "Quit Video Clip Studio", "q", "terminate:")]),
+        ("Social Clipper", [(isEs ? "Salir de Social Clipper" : "Quit Social Clipper", "q", "terminate:")]),
         (isEs ? "Edición" : "Edit", [
             (isEs ? "Deshacer" : "Undo", "z", "undo:"),
             (isEs ? "Cortar" : "Cut", "x", "cut:"),
@@ -202,7 +202,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             web=WKWebView(frame:.zero,configuration:cfg)
             web.navigationDelegate=self
             win=NSWindow(contentRect:NSRect(x:0,y:0,width:1080,height:760),styleMask:[.titled,.resizable,.closable,.miniaturizable],backing:.buffered,defer:false)
-            win.title="Video Clip Studio"
+            win.title="Social Clipper"
             win.minSize=NSSize(width:800,height:640)
             win.appearance=NSAppearance(named:.darkAqua)
             win.contentView=web

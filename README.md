@@ -1,4 +1,4 @@
-# Video Clip Studio for Mac
+# Social Clipper for Mac
 
 Turn a marked section of a DaVinci Resolve interview into a vertical Reel. Review the suggested shots, edit the captions, then send the result back to Resolve on a new timeline.
 
@@ -36,15 +36,15 @@ Demo footage from [The Joe Rogan Experience #2527 with MrBeast](https://www.yout
 
 ## Source and timing
 
-In Resolve, press **I** at the start of the exchange and **O** on its last frame. Here the selection runs from 04:41 to 05:20 in a ten-minute timeline. Video Clip Studio loads just those 39 seconds.
+In Resolve, press **I** at the start of the exchange and **O** on its last frame. Here the selection runs from 04:41 to 05:20 in a ten-minute timeline. Social Clipper loads just those 39 seconds.
 
 ![Resolve playhead before, inside, and after the highlighted 39-second selection](docs/demo/range.gif)
 
-Use **Source** to open a timeline in Resolve and load it in Video Clip Studio. The selector shows the duration of marked ranges. **Load active** follows the timeline currently open in Resolve.
+Use **Source** to open a timeline in Resolve and load it in Social Clipper. The selector shows the duration of marked ranges. **Load active** follows the timeline currently open in Resolve.
 
 Automatic framing runs first and shows all shots on a horizontal timeline with a speech activity strip underneath. Drag any handle between two blocks to stretch one shot and shorten its neighbor without creating gaps. Click the ruler to scrub, click a shot to select it in the Shot Inspector (to switch between **Left**, **Right**, or **Split**, nudge its cut, or remove it), or double-click a shot (or press **X**) to split it. Use **Full split** to apply top/bottom split screen to the whole clip, and toggle **Suggest split screen when both speak** in Settings to include or disable automatic split-screen suggestions (saved in `config.json`; takes effect on next load or **Reset to auto**). With a fixed two-seat camera, auto framing favors the visible host if only one seat has a detectable face for at least 1.2 seconds; manual Left/Right/Split edits override the automatic suggestion. Check the preview when hosts turn away or leave the picture.
 
-Video preview loops by default. Toggle the loop button in the player bar (or in Settings) to stop looping. Language follows macOS by default and can be switched between System, Spanish, and English in Settings. Preferences are saved in `~/Movies/Video Clip Studio/config.json`.
+Video preview loops by default. Toggle the loop button in the player bar (or in Settings) to stop looping. Language follows macOS by default and can be switched between System, Spanish, and English in Settings. Preferences are saved in `~/Movies/Social Clipper/config.json`.
 
 ## Export
 
@@ -55,10 +55,10 @@ New Reels carry their applied transcript, style and framing settings in Resolve 
 ## Make a Reel from an episode
 
 1. On the Resolve Edit page, click the episode timeline. Press **I** on the first frame you want and **O** on the last.
-2. Open Video Clip Studio from Applications or Workspace → Scripts. If it is already open, click **Load I/O**. The app reads timeline marks, not the source viewer.
+2. Open Social Clipper from Applications or Workspace → Scripts. If it is already open, click **Load I/O**. The app reads timeline marks, not the source viewer.
 3. In **Framing**, check **Follow the speaker**. Click a shot to select it, then use the Shot Inspector to switch **Left**, **Right**, or **Split**, or nudge/remove the cut. Drag the playhead and choose **+ Cut at playhead (X)** to add a cut. **Reset to auto** discards your framing changes.
 4. Choose a style and review the transcript, or uncheck **Captions**. Click **Create Reel**. Keep the same timeline and marks until the app finishes.
-5. Your new vertical timeline opens in Resolve. The first video track and audio are continuous. **VCS · Framing** contains editable video cuts. **Video Clip Studio** contains the caption overlay. Save your project. To make another Reel, reopen the full episode and repeat.
+5. Your new vertical timeline opens in Resolve. The first video track and audio are continuous. **SC · Framing** contains editable video cuts. **Social Clipper** contains the caption overlay. Save your project. To make another Reel, reopen the full episode and repeat.
 
 For an existing vertical Reel, clear the timeline marks and click **Load active**. Use **Apply to copy** to try another look. Previous generated tracks are disabled on the copy.
 
@@ -66,11 +66,11 @@ For an existing vertical Reel, clear the timeline marks and click **Load active*
 
 Mark up to three minutes inside one continuous normal-speed camera clip with embedded speech. The Reel uses original camera audio and video. Additional audio, effects, grading, transitions and edits from the episode timeline are not copied. Use a project with the same frame rate as its source timeline. Framing estimates who is talking from mouth movement and transcript timing. It assumes two seated speakers on opposite sides of a fixed wide shot. Check cuts around laughter, overlapping voices, profile views and pauses. Transcription can mishear words. Corrections persist by source range. Changing the word count redistributes timing within a phrase.
 
-Keep the .mov files under ~/Movies/Video Clip Studio. Resolve links to them. Drafts there include a local video preview and timeline-specific edits. A 24-second Reel used about 110 MB per style. To archive or move the project, include the overlay media.
+Keep the .mov files under ~/Movies/Social Clipper. Resolve links to them. Drafts there include a local video preview and timeline-specific edits. A 24-second Reel used about 110 MB per style. To archive or move the project, include the overlay media.
 
 ## Development
 
-Built against the local Resolve Studio 21.1.1 Python SDK on Apple silicon. Requires local scripting, Resolve transcription models, Apple Swift and WebKit, and Homebrew ffmpeg and python3 in /opt/homebrew/bin. Run `bash verify.sh` to execute the automated test suite. Quit Video Clip Studio before rebuilding. Run `bash build.sh` then `bash install.sh` from this directory. The app installs in /Applications. The Resolve launcher and drafts stay in the current account.
+Built against the local Resolve Studio 21.1.1 Python SDK on Apple silicon. Requires local scripting, Resolve transcription models, Apple Swift and WebKit, and Homebrew ffmpeg and python3 in /opt/homebrew/bin. Run `bash verify.sh` to execute the automated test suite. Quit Social Clipper before rebuilding. Run `bash build.sh` then `bash install.sh` from this directory. The app installs in /Applications. The Resolve launcher and drafts stay in the current account.
 
 When a two-up edit freezes one camera while the other plays, automatic framing looks for the incoming panel to resume within one second of each suggested speaker change. It also aligns nearby automatic cuts, including split entry and exit, with isolated jumps on both sides of the source within about 100 ms. It checks the preview during loading. Existing marked drafts get the correction only when the saved cuts still match the old automatic list. Manual cuts, forced split views and applied Reel timelines keep their timing.
 
@@ -108,6 +108,6 @@ Keep this table current when adding features. For a new regression, add a failin
 
 ### Live Resolve integration (opt-in)
 
-Only run `bash checks/playback.sh --resolve` with authorization to create and export test timelines. Use an **empty local disk project named Video Clip Studio Verification** in Resolve Studio with scripting enabled and all three Quick Export presets available. Leave that project active throughout the run. The command checks the project before running the probe and again before importing anything. It never switches projects. A failed preflight means live coverage is unverified.
+Only run `bash checks/playback.sh --resolve` with authorization to create and export test timelines. Use an **empty local disk project named Social Clipper Verification** in Resolve Studio with scripting enabled and all three Quick Export presets available. Leave that project active throughout the run. The command checks the project before running the probe and again before importing anything. It never switches projects. A failed preflight means live coverage is unverified.
 
 This command sets the empty project to 30 fps, imports a six-second fixture, creates a source timeline and a vertical reel, saves the scratch project and runs Quick Export. It checks cuts, split and caption tracks, metadata, rendered speaker colors, caption visibility, audio tones and file properties. The test supplies a transcript for the tones. Speech recognition requires a separate spoken clip. Media and exports remain in a unique folder under `~/Movies` so Resolve can reopen them. Use a fresh empty scratch project for each run. The default suite never calls this workflow.

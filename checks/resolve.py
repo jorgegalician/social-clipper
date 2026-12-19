@@ -9,7 +9,7 @@ import bridge
 import render
 from media import check_caption, image, require, verify_sound
 
-PROJECT = 'Video Clip Studio Verification'
+PROJECT = 'Social Clipper Verification'
 
 
 def preflight():
@@ -35,10 +35,10 @@ def verify_tracks(timeline, payload):
     tracks = {timeline.GetTrackName('video',i): [
         (c.GetStart()-start,c.GetEnd()-start) for c in timeline.GetItemListInTrack('video',i)]
         for i in range(1,timeline.GetTrackCount('video')+1)}
-    require(tracks.get('VCS · Framing') == [(0,54),(54,120),(120,180)], 'Incorrect framing cuts')
-    require(tracks.get('VCS · Split Top') == [(120,180)], 'Incorrect split interval')
-    require(tracks.get('Video Clip Studio') == [(0,180)], 'Incorrect caption interval')
-    stored = json.loads(timeline.GetMediaPoolItem().GetThirdPartyMetadata('VideoClipStudio.v1'))
+    require(tracks.get('SC · Framing') == [(0,54),(54,120),(120,180)], 'Incorrect framing cuts')
+    require(tracks.get('SC · Split Top') == [(120,180)], 'Incorrect split interval')
+    require(tracks.get('Social Clipper') == [(0,180)], 'Incorrect caption interval')
+    stored = json.loads(timeline.GetMediaPoolItem().GetThirdPartyMetadata('SocialClipper.v1'))
     require(stored['edits']==payload['edits'], 'Reel metadata differs from saved edits')
 
 
@@ -64,7 +64,7 @@ def run(folder):
 
     payload = json.loads((folder/'apply.json').read_text())
     # Keep media online for inspection in the scratch project after this process exits.
-    root = Path(tempfile.mkdtemp(prefix='Video Clip Studio Verification ', dir=Path.home()/'Movies'))
+    root = Path(tempfile.mkdtemp(prefix='Social Clipper Verification ', dir=Path.home()/'Movies'))
     print('Live test media and exports:', root, flush=True)
     source = shutil.copyfile(folder/'source.mp4', root/'source.mp4')
     overlay = shutil.copyfile(payload['movie'], root/'overlay.mov')

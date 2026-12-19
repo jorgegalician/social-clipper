@@ -18,22 +18,22 @@ echo "==> studio.html JS syntax & logic tests"
 node test_studio_js.mjs
 
 echo "==> Swift typecheck"
-swiftc -typecheck -module-cache-path /tmp/video-clip-studio-cache main.swift
-swiftc -typecheck -module-cache-path /tmp/video-clip-studio-cache faces.swift
+swiftc -typecheck -module-cache-path /tmp/social-clipper-cache main.swift
+swiftc -typecheck -module-cache-path /tmp/social-clipper-cache faces.swift
 
 echo "==> Bundle ID check (relative & absolute plist)"
 tmp_plist="$(mktemp -d)"
 trap 'rm -rf "$tmp_plist"' EXIT
-mkdir -p "$tmp_plist/Video Clip Studio.app/Contents"
-cat > "$tmp_plist/Video Clip Studio.app/Contents/Info.plist" <<'PLIST'
+mkdir -p "$tmp_plist/Social Clipper.app/Contents"
+cat > "$tmp_plist/Social Clipper.app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.amiga.VideoClipStudio</string></dict></plist>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.amiga.SocialClipper</string></dict></plist>
 PLIST
 (
   cd "$tmp_plist"
-  rel_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "./Video Clip Studio.app/Contents/Info.plist")"
-  abs_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$tmp_plist/Video Clip Studio.app/Contents/Info.plist")"
-  [ "$rel_id" = "local.amiga.VideoClipStudio" ] && [ "$abs_id" = "local.amiga.VideoClipStudio" ]
+  rel_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "./Social Clipper.app/Contents/Info.plist")"
+  abs_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$tmp_plist/Social Clipper.app/Contents/Info.plist")"
+  [ "$rel_id" = "local.amiga.SocialClipper" ] && [ "$abs_id" = "local.amiga.SocialClipper" ]
 )
 rm -rf "$tmp_plist"
 trap - EXIT
@@ -42,7 +42,7 @@ if [ -x /opt/homebrew/bin/ffmpeg ]; then
   echo "==> faces.swift & ProRes verify smoke test"
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
-  swiftc -O -module-cache-path /tmp/video-clip-studio-cache faces.swift -o "$tmp/faces"
+  swiftc -O -module-cache-path /tmp/social-clipper-cache faces.swift -o "$tmp/faces"
   /opt/homebrew/bin/ffmpeg -nostdin -loglevel error -y \
     -f lavfi -i color=c=black:s=320x180:r=30:d=1 \
     -f lavfi -i sine=frequency=440:sample_rate=48000:duration=1 \
