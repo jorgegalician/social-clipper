@@ -129,20 +129,43 @@ function verifyStyles(check) {
   const ctx=screenCanvas.getContext('2d'), w=screenCanvas.width, h=screenCanvas.height;
   function pixels(){
     const data=ctx.getImageData(0,0,w,h).data;
-    let count=0,green=0,left=0,right=0,sum=0,hash=0;
+    let count=0,green=0,left=0,right=0,sum=0,hash=0,minX=w,maxX=0,maxY=0;
     for(let i=0;i<data.length;i+=4){
       if(data[i+3]<30)continue;
       const x=(i/4)%w, y=Math.floor(i/4/w);
-      count++; sum+=y;
+      count++; sum+=y;minX=Math.min(minX,x);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
       hash=(Math.imul(hash,31)+i+data[i]+data[i+1]*7+data[i+2]*11+data[i+3])|0;
       if(data[i+1]>180 && data[i]<60 && data[i+2]<60){
         green++; if(x<w/2)left++;else right++;
       }
     }
-    return {count,green,left,right,y:sum/count,hash};
+    return {count,green,left,right,y:sum/count,hash,minX,maxX,maxY};
   }
   function at(t){ playhead=t; redraw(); return pixels(); }
   check(styles.length>=24 && $('#gallery').children.length===styles.length,'style gallery');
+  check($('#fitCaptions').checked && $('#platform').value==='all' && $('#guides').hidden,'safe zone defaults');
+  const original=groups[0].text;
+  groups[0].text='Make every moment count';
+  const fitted=at(.4);
+  $('#showGuides').click();
+  check(!$('#guides').hidden && $('#guides svg').getBoundingClientRect().width>0 && pixels().hash===fitted.hash,'preview guides');
+  for(const [platform,right,bottom] of [['reels',.85,.65],['shorts',.82,.65],['tiktok',.81,.72],['all',.81,.65]]){
+    field('#platform',platform);
+    check(!!$('#guides .chrome')===(platform!=='all'),'platform icons '+platform);
+    const a=pixels();
+    check(a.count>500 && a.minX>=w*.06 && a.maxX<w*right && a.maxY<h*(bottom-.25)*2 && a.maxY>h*(bottom-.32)*2,'fit '+platform);
+  }
+  $('#showGuides').click();
+  check($('#guides').hidden && pixels().hash===fitted.hash,'hiding guides moved captions');
+  for(const [i,[name]] of styles.entries()){
+    for(const t of [.03,.4,1.52]){
+      draw(screenCanvas,t,i);
+      const a=pixels();
+      check(a.count && a.minX>=w*.06 && a.maxX<w*.81 && a.maxY<h*.8,name+' safe bounds '+JSON.stringify(a));
+    }
+  }
+  groups[0].text=original;
+  $('#fitCaptions').click();
   const unique=new Set();
   for(const [i,[name]] of styles.entries()){
     $('#gallery').children[i].click();
@@ -174,9 +197,13 @@ function verifyStyles(check) {
   pictureTime=4;
   check(at(4.01).count>500,'missing caption on incoming frame');
   pictureTime=null;
+  field('#platform','reels');
+  $('#fitCaptions').click();
 }
 
 async function verifyRestored(check, wait, report) {
+  check($('#fitCaptions').checked && $('#platform').value==='reels','draft caption fit');
+  $('#showGuides').click(); // Export with the guide visible. Blank frames must stay transparent.
   check(d.pending && groups[0].text==='Green sky.' && $('#lines input').value==='Green sky.','draft transcript');
   check(JSON.stringify(shots)==='[[0,0],[54,1],[120,2]]' && follow && !fullSplit,'draft shots');
   check(splitZoom===.99 && index===0 && $('#size').value==='.1' && $('#pos').value==='.42'

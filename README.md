@@ -8,6 +8,14 @@ Select a shot and switch between **Left**, **Right**, and **Split**. The preview
 
 ![Switching a shot from MrBeast to Joe Rogan and then showing both speakers](docs/demo/speakers.gif)
 
+### Check social overlays
+
+Below the preview, choose Instagram Reels, TikTok, YouTube Shorts or **All three** (the intersection). **Show guides** displays a dashed boundary and shades the margins. Individual platforms also show sample controls. Guides start hidden, never export and can be toggled without moving text.
+
+**Fit captions** balances up to two lines before reducing size and centers them within the available width. Lower aligns above the bottom margin. The platform and fit setting are saved with the clip and affect both preview and export. New clips start with fitting on for all three platforms. Existing saved edits retain their original layout until you enable fitting.
+
+The margins are estimates for vertical video. From top, right, bottom and left they are 14/15/35/6% for Reels, 11/19/28/6% for TikTok and 15/18/35/6% for Shorts. Devices, expanded descriptions and other controls can change the space available.
+
 ### Style the captions
 
 Switch styles during playback to see how each one animates the spoken words. For stacked shots, try **Middle** and a smaller size to keep the words between the speakers’ faces.
@@ -99,6 +107,7 @@ The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts 
 | Shots | Pixels for left, right, split, full split, follow toggle and frame before/after a cut. At minimum and default zoom, neither panel may show the opposite speaker’s color. White marker widths measure split zoom. Resolve crop bounds are checked for three source aspect ratios. | Live check samples rendered shot colors |
 | Timeline | X, Space, cut buttons, delete, reset, boundary drag, fit, 2× and 4× | DOM events bypass native pointer capture and OS keyboard dispatch |
 | Captions | All 24 styles, distinct pixels, entry motion where applicable, word transitions, active color, size, position, visibility, blank gaps and continuous gallery thumbnail animations when visible | Pixel assertions cover selected times and properties, not exact typography |
+| Safe zones | Platform guides, wide caption pixels across 24 styles, guide toggle, legacy defaults, draft restore and transparent export gaps with guides visible | Synthetic footage. Platform UI positions are illustrative |
 | Editing and persistence | Transcript input, shortcut suppression, autosave and restart with restored transcript, shots, zoom and styling | Local draft only. Live check reads back Resolve metadata |
 | Reel creation | Busy state, visible progress without resizing the fill, cancel, retry, Swift PNG transport, 180-frame ProRes 4444 overlay, alpha and highlights, outgoing cut list | Default Resolve timeline operations use fixtures and Python doubles |
 | Export | Real 180×320 FFmpeg composites in H.264, HEVC and ProRes HQ, decoded caption pixels and tone frequencies, publication tests | Live Quick Export is separate |
