@@ -5,7 +5,7 @@ let fm = FileManager.default
 #if VERIFICATION
 let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 #else
-let root = fm.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Caption Studio")
+let root = fm.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Video Clip Studio")
 #endif
 let configURL = root.appendingPathComponent("config.json")
 let defaultExportDir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
@@ -71,7 +71,7 @@ func buildMenu(lang: String) {
     let isEs = lang == "es"
     let menu = NSMenu()
     let items: [(String, [(String, String, String)])] = [
-        ("Caption Studio", [(isEs ? "Salir de Caption Studio" : "Quit Caption Studio", "q", "terminate:")]),
+        ("Video Clip Studio", [(isEs ? "Salir de Video Clip Studio" : "Quit Video Clip Studio", "q", "terminate:")]),
         (isEs ? "Edición" : "Edit", [
             (isEs ? "Deshacer" : "Undo", "z", "undo:"),
             (isEs ? "Cortar" : "Cut", "x", "cut:"),
@@ -202,7 +202,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             web=WKWebView(frame:.zero,configuration:cfg)
             web.navigationDelegate=self
             win=NSWindow(contentRect:NSRect(x:0,y:0,width:1080,height:760),styleMask:[.titled,.resizable,.closable,.miniaturizable],backing:.buffered,defer:false)
-            win.title="Caption Studio"
+            win.title="Video Clip Studio"
             win.minSize=NSSize(width:800,height:640)
             win.appearance=NSAppearance(named:.darkAqua)
             win.contentView=web

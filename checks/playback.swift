@@ -74,7 +74,7 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         cfg.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: cfg)
         window = NSWindow(contentRect: NSRect(x:0,y:0,width:1080,height:760), styleMask:[.titled], backing:.buffered, defer:false)
-        window.title = "Caption Studio · Playback check"
+        window.title = "Video Clip Studio · Playback check"
         window.contentView = web
         window.orderFrontRegardless()
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)

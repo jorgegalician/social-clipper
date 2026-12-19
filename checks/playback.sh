@@ -11,7 +11,7 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 echo "==> WKWebView playback (brief audible tones, no microphone)"
-swiftc -D VERIFICATION main.swift -module-cache-path /tmp/caption-studio-cache checks/playback.swift -o "$tmp/probe"
+swiftc -D VERIFICATION main.swift -module-cache-path /tmp/video-clip-studio-cache checks/playback.swift -o "$tmp/probe"
 cp studio.html "$tmp/"
 /opt/homebrew/bin/ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=s=960x540:r=30:d=6 \
   -f lavfi -i 'aevalsrc=0.035*sin(2*PI*if(lt(t\,3)\,500\,1000)*t):s=48000:d=6' \

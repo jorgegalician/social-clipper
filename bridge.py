@@ -5,7 +5,7 @@ import framing, math, render
 
 sdk = None
 
-ROOT=Path.home()/'Movies'/'Caption Studio'
+ROOT=Path.home()/'Movies'/'Video Clip Studio'
 LANG='en'
 ES={
     'Open Resolve Studio and enable local scripting under Preferences → System → General.':'Abre Resolve Studio y activa el scripting local en Preferencias → Sistema → General.',
@@ -138,8 +138,8 @@ def select(args):
 def snapshot(timeline,d,edits):
     value=json.dumps(dict(key=d['key'],edits=edits),ensure_ascii=False,separators=(',',':'))
     item=timeline.GetMediaPoolItem()
-    require(item.SetThirdPartyMetadata({'CaptionStudio.v1':value}) and
-            item.GetThirdPartyMetadata('CaptionStudio.v1')==value,'Resolve could not store the editable Reel data.')
+    require(item.SetThirdPartyMetadata({'VideoClipStudio.v1':value}) and
+            item.GetThirdPartyMetadata('VideoClipStudio.v1')==value,'Resolve could not store the editable Reel data.')
 
 def source_dimensions(media):
     try:
@@ -168,7 +168,7 @@ def describe(marked=None):
         require(right>left,'Set the Out point after the In point.')
     clips=[]
     for i in range(1,t.GetTrackCount('video')+1):
-        if t.GetTrackName('video',i) in ('Caption Studio','CS · Framing','CS · Split Top') or not t.GetIsTrackEnabled('video',i): continue
+        if t.GetTrackName('video',i) in ('Video Clip Studio','VCS · Framing','VCS · Split Top','Caption Studio','CS · Framing','CS · Split Top') or not t.GetIsTrackEnabled('video',i): continue
         for x in t.GetItemListInTrack('video',i):
             if x.GetClipEnabled() and (not marked or x.GetStart()<right and x.GetEnd()>left):clips.append(x)
     require(len(clips)==1,'Set I and O inside one continuous camera shot and click Load I/O.')
@@ -199,7 +199,7 @@ def stamp(s):
 
 def transcribe(video):
     original=pool.GetCurrentFolder()
-    temp=pool.AddSubFolder(pool.GetRootFolder(),'Caption Studio analysis '+uuid.uuid4().hex[:8])
+    temp=pool.AddSubFolder(pool.GetRootFolder(),'Video Clip Studio analysis '+uuid.uuid4().hex[:8])
     require(temp,'Could not create an analysis bin.')
     try:
         require(pool.SetCurrentFolder(temp),'Could not open analysis bin.')
@@ -277,7 +277,8 @@ def load(marked=None):
     except (OSError,ValueError,TypeError,IndexError,ZeroDivisionError,subprocess.SubprocessError):
         d.update(centers=[.32,.68],shots=[[0,0]],reliable=False)
     if not d['marked']:
-        raw=t.GetMediaPoolItem().GetThirdPartyMetadata('CaptionStudio.v1')
+        media_item=t.GetMediaPoolItem()
+        raw=media_item.GetThirdPartyMetadata('VideoClipStudio.v1') or media_item.GetThirdPartyMetadata('CaptionStudio.v1')
         if raw:
             try:
                 stored=json.loads(raw)
@@ -362,7 +363,7 @@ def apply(d):
     sw,sh=source_dimensions(source)
     movie=Path(d['movie']).resolve() if d.get('movie') else None
     require(not movie or movie.parent==ROOT.resolve() and movie.is_file() and movie.suffix=='.mov','Missing overlay.')
-    name=('Reel' if cur['marked'] else t.GetName().split(' · CS ')[0])+' · CS '+d['style']+' '+time.strftime('%H%M%S')
+    name=('Reel' if cur['marked'] else t.GetName().split(' · VCS ')[0].split(' · CS ')[0])+' · VCS '+d['style']+' '+time.strftime('%H%M%S')
     orig_timeline=t
     new=pool.CreateEmptyTimeline(name) if cur['marked'] else t.DuplicateTimeline(name)
     require(new,'Could not create a new timeline.')
@@ -386,12 +387,12 @@ def apply(d):
         else:
             record=cur['record']
             for i in range(1,new.GetTrackCount('video')+1):
-                if new.GetTrackName('video',i) in ('Caption Studio','CS · Framing','CS · Split Top'):
+                if new.GetTrackName('video',i) in ('Video Clip Studio','VCS · Framing','VCS · Split Top','Caption Studio','CS · Framing','CS · Split Top'):
                     require(new.SetTrackEnable('video',i,False),'Could not hide the old overlay.')
         if shots:
-            n=track(new,'CS · Framing')
+            n=track(new,'VCS · Framing')
             has_split=any(s[1]=='split' for s in shots)
-            n_top=track(new,'CS · Split Top') if has_split else None
+            n_top=track(new,'VCS · Split Top') if has_split else None
             for s,end in zip(shots,bounds[1:]):
                 start=s[0]
                 item=place(new,source,record+start,cur['start']+start*ratio,end-start,ratio,n)
@@ -408,7 +409,7 @@ def apply(d):
             require([(a.GetStart()-record,a.GetEnd()-record) for a in actual]==list(zip(bounds,bounds[1:])),
                     'Resolve left a gap in the framing track. Export stopped.')
         if movie:
-            n=track(new,'Caption Studio')
+            n=track(new,'Video Clip Studio')
             import_attempted=True
             items=pool.ImportMedia([str(movie)])
             require(items,'Could not import captions.')

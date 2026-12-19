@@ -1,4 +1,4 @@
-# Verification before handing off Caption Studio changes
+# Verification before handing off Video Clip Studio changes
 
 - Run `bash verify.sh` from the checkout after the last code change and before pushing or installing. Require exit 0 and the final captured-audio success message. Fix failures and rerun. Keep the playback window visible and avoid concurrent media tests.
 - For changes to playback, preview encoding, the web view or the verifier, also run `bash checks/playback.sh --self-test`. It must reject both the silent and the frozen temporary copies for the expected reasons. Add a regression case for any newly discovered failure. Preserve the thresholds unless measurements justify changing them.
