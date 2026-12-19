@@ -25,9 +25,8 @@ func isValidHexColor(_ s: String) -> Bool {
     return s.dropFirst().unicodeScalars.allSatisfy { hex.contains($0) }
 }
 
-func readStoredConfig() -> (language: String, loop: Bool, exportDir: String, allowSplit: Bool, splitZoom: Double, styleIndex: Int, styleSize: String, stylePos: String, styleColor: String, previewPct: Double, dockHeight: Double) {
+func readStoredConfig() -> (language: String, exportDir: String, allowSplit: Bool, splitZoom: Double, styleIndex: Int, styleSize: String, stylePos: String, styleColor: String, previewPct: Double, dockHeight: Double) {
     var language = "auto"
-    var loop = true
     var exportDir = defaultExportDir
     var allowSplit = true
     var splitZoom = 0.68
@@ -40,7 +39,6 @@ func readStoredConfig() -> (language: String, loop: Bool, exportDir: String, all
     if let data = try? Data(contentsOf: configURL),
        let obj = try? JSONSerialization.jsonObject(with: data) as? Dict {
         if let l = obj["language"] as? String, ["auto", "en", "es"].contains(l) { language = l }
-        if let lp = obj["loop"] as? Bool { loop = lp }
         if let sp = obj["allowSplit"] as? Bool { allowSplit = sp }
         if let sz = obj["splitZoom"] as? Double { splitZoom = max(0.55, min(1.15, sz)) }
         if let si = obj["styleIndex"] as? Int, si >= 0, si < 24 { styleIndex = si }
@@ -54,7 +52,7 @@ func readStoredConfig() -> (language: String, loop: Bool, exportDir: String, all
             if !trimmed.isEmpty { exportDir = (trimmed as NSString).expandingTildeInPath }
         }
     }
-    return (language, loop, exportDir, allowSplit, splitZoom, styleIndex, styleSize, stylePos, styleColor, previewPct, dockHeight)
+    return (language, exportDir, allowSplit, splitZoom, styleIndex, styleSize, stylePos, styleColor, previewPct, dockHeight)
 }
 
 func effectiveLang(_ language: String? = nil) -> String {
@@ -144,7 +142,6 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             "language": cfg.language,
             "systemLang": sys,
             "effectiveLang": effectiveLang(cfg.language),
-            "loop": cfg.loop,
             "allowSplit": cfg.allowSplit,
             "splitZoom": cfg.splitZoom,
             "styleIndex": cfg.styleIndex,
@@ -161,7 +158,6 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
     func updateConfig(_ patch: Dict) throws -> Dict {
         var cfg = readStoredConfig()
         if let l = patch["language"] as? String, ["auto", "en", "es"].contains(l) { cfg.language = l }
-        if let lp = patch["loop"] as? Bool { cfg.loop = lp }
         if let sp = patch["allowSplit"] as? Bool { cfg.allowSplit = sp }
         if let sz = patch["splitZoom"] as? Double { cfg.splitZoom = max(0.55, min(1.15, sz)) }
         else if let szi = patch["splitZoom"] as? Int { cfg.splitZoom = max(0.55, min(1.15, Double(szi))) }
@@ -178,7 +174,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             cfg.exportDir = trimmed.isEmpty ? defaultExportDir : (trimmed as NSString).expandingTildeInPath
         }
         let stored: Dict = [
-            "language": cfg.language, "loop": cfg.loop, "allowSplit": cfg.allowSplit, "splitZoom": cfg.splitZoom,
+            "language": cfg.language, "allowSplit": cfg.allowSplit, "splitZoom": cfg.splitZoom,
             "styleIndex": cfg.styleIndex, "styleSize": cfg.styleSize, "stylePos": cfg.stylePos, "styleColor": cfg.styleColor,
             "previewPct": cfg.previewPct, "dockHeight": cfg.dockHeight,
             "exportDir": cfg.exportDir
