@@ -224,7 +224,7 @@ def load(marked=None):
     d=describe(marked)
     cache=ROOT/'Drafts'/d['key']
     cache.mkdir(parents=True,exist_ok=True)
-    video=cache/'preview-v2.mp4'
+    video=cache/'preview-v4.mp4'
     data=cache/'words.json'
     def _valid_file(f,min_size=1):
         try: return f.is_file() and f.stat().st_size>=min_size
@@ -235,14 +235,21 @@ def load(marked=None):
         coarse=max(0.0,d['offset']-2.0)
         fine=d['offset']-coarse
         tmp_id=uuid.uuid4().hex[:8]
-        tmp_video=cache/f'.preview-v2.{tmp_id}.mp4'
+        tmp_video=cache/f'.{video.stem}.{tmp_id}.mp4'
+        # Output -ss trims after filtering, so the fades include the fine seek.
+        # Suppress short speech remnants at the in-point without shifting audio.
+        fade_in=min(0.035,dur/2)
+        fade_out=min(0.005,dur/2)
+        audio=('aresample=48000:async=1:first_pts=0,apad,'
+               f'afade=t=in:st={fine:.6f}:d={fade_in:.6f}:curve=cub,'
+               f'afade=t=out:st={fine+dur-fade_out:.6f}:d={fade_out:.6f}')
         try:
             subprocess.run([
                 '/opt/homebrew/bin/ffmpeg','-nostdin','-loglevel','error','-y',
                 '-ss',f'{coarse:.6f}','-i',d['path'],
                 '-ss',f'{fine:.6f}','-t',dur_s,'-map','0:v:0','-map','0:a:0',
                 '-vf','scale=960:-2,fps=30,setpts=PTS-STARTPTS',
-                '-af','aresample=48000:async=1:first_pts=0,apad',
+                '-af',audio,
                 '-c:v','libx264','-preset','veryfast','-crf','20','-bf','0','-g','15','-pix_fmt','yuv420p',
                 '-c:a','aac','-b:a','128k','-write_tmcd','0','-metadata','timecode=00:00:00:00','-movflags','+faststart',str(tmp_video)
             ],check=True)

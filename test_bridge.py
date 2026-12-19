@@ -278,6 +278,35 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(new_tl.GetTrackName('video', 3), 'CS · Split Top')
             self.assertEqual(new_tl.GetTrackName('video', 4), 'Caption Studio')
 
+    @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(), 'requires FFmpeg')
+    def test_preview_softens_both_audio_edges(self):
+        import array, subprocess
+        ffmpeg = ['/opt/homebrew/bin/ffmpeg', '-nostdin', '-loglevel', 'error']
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / 'tone.mov'
+            # The cosine peaks at each cut, so an unfaded edge produces a click.
+            subprocess.run(ffmpeg + ['-f', 'lavfi', '-i', 'color=s=160x90:r=30:d=4',
+                                     '-f', 'lavfi', '-i', 'aevalsrc=0.25*cos(2*PI*500*t):s=48000:d=4',
+                                     '-c:v', 'libx264', '-c:a', 'pcm_s16le', str(source)], check=True)
+            for offset in (0, 0.5, 2.5):
+                clip = dict(path=str(source), offset=offset, frames=15, fps=30,
+                            key=str(offset), marked=True)
+                with self.subTest(offset=offset), mock.patch.object(bridge, 'ROOT', root), \
+                     mock.patch.object(bridge, 'describe', return_value=clip), \
+                     mock.patch.object(bridge, 'transcribe', return_value=[[0, .5, 'Tone']]), \
+                     mock.patch.object(bridge.framing, 'analyze', return_value={}):
+                    preview = bridge.load(True)['video']
+                    pcm = array.array('f', subprocess.check_output(ffmpeg + [
+                        '-i', preview, '-vn', '-f', 'f32le', '-']))
+                    self.assertGreaterEqual(len(pcm), 24000)
+                    # A 5 ms ramp still lets a short fragment of the previous
+                    # syllable through. Check the first 15 ms and recovery at 35 ms.
+                    self.assertLess(max(map(abs, pcm[:720])), .025)
+                    self.assertGreater(max(map(abs, pcm[1680:1920])), .20)
+                    self.assertLess(max(map(abs, pcm[23976:24000])), .04)
+                    self.assertGreater(max(map(abs, pcm[23520:23760])), .20)
+
     def test_load_regenerates_corrupt_words(self):
         for bad in ('{corrupt', '[null]', '[]'):
             with self.subTest(bad=bad), tempfile.TemporaryDirectory() as folder:
@@ -296,7 +325,7 @@ class BridgeTests(unittest.TestCase):
                     cur = bridge.describe(marked=False)
                     cache = root / 'Drafts' / cur['key']
                     cache.mkdir(parents=True)
-                    (cache / 'preview-v2.mp4').write_bytes(b'x' * 2048)
+                    (cache / 'preview-v4.mp4').write_bytes(b'x' * 2048)
                     (cache / 'words.json').write_text(bad)
 
                     with mock.patch.object(bridge, 'transcribe', return_value=[[0.0, 0.5, 'Hola']]) as tr_mock, \
