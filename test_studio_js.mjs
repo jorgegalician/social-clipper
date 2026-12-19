@@ -121,7 +121,7 @@ vm.runInNewContext(runnable + `
   group,
   sanitizeShots,
   applyCoverage,
-  autoShotsFor, restoredShots,
+  autoShotsFor, restoredShots, restoreFit, edits,
   effectiveModeAt,
   cuts,
   captionFrameKey,
@@ -226,6 +226,14 @@ assert.equal(documentStub.querySelector('#status').className, '', 'Load should c
 assert.equal(documentStub.querySelector('#clock').textContent, '0:00 / 0:05', 'Load should start playhead at 0:00');
 assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer spinner should hide after load finishes');
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Workspace loading overlay should hide after load finishes');
+
+for (const [saved,fit,platform] of [[undefined,true,'all'],[{v:3},false,'all'],
+  [{fitCaptions:false,platform:'tiktok'},false,'tiktok'],[{fitCaptions:true,platform:'unknown'},true,'all']]) {
+  api.restoreFit(saved);
+  assert.equal(api.edits().fitCaptions,fit);
+  assert.equal(api.edits().platform,platform);
+  assert.ok(!('showGuides' in api.edits()));
+}
 
 // Test K: lock() and setProgress() toggle spinners, overlay, and progress bar
 api.lock(true);
