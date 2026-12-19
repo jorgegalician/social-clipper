@@ -37,7 +37,9 @@ function makeEl(id = '') {
     append(...args) { this.children.push(...args); },
     replaceChildren(...args) { this.children = [...args]; },
     add(opt) { this.options.push(opt); },
-    addEventListener() {},
+    listeners: {},
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+    dispatch(type) { for (const fn of this.listeners[type] || []) fn(); },
     querySelectorAll() { return []; },
     querySelector() { return makeEl(); },
     getBoundingClientRect() { return { left: 0, top: 0, width: 600, height: 100 }; },
@@ -75,7 +77,9 @@ const ctx = {
   document: documentStub,
   window: {
     innerHeight: 900,
-    addEventListener() {},
+    listeners: {},
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+    dispatch(type) { for (const fn of this.listeners[type] || []) fn(); },
     webkit: {
       messageHandlers: {
         studio: {
@@ -266,6 +270,29 @@ assert.equal(video.paused, true);
 await api.playFrom(0);
 assert.equal(video.loop, true);
 api.pausePlayer();
+
+// External media-key play/pause directly on <video> must sync JS playback state.
+video.currentTime = 1.5;
+video.paused = false;
+video.dispatch('play');
+await Promise.resolve();
+assert.equal(documentStub.querySelector('#play').textContent, 'Ⅱ', 'External play must start UI playback');
+video.currentTime = 2.2;
+api.tick();
+assert.equal(documentStub.querySelector('#clock').textContent, '0:02 / 0:05', 'External play must drive tick/clock');
+// A stale queued 'pause' event after playback already resumed must be ignored.
+video.dispatch('pause');
+assert.equal(documentStub.querySelector('#play').textContent, 'Ⅱ', 'Stale pause event while playing must be ignored');
+video.paused = true;
+video.dispatch('pause');
+assert.equal(documentStub.querySelector('#play').textContent, '▶', 'External pause must stop UI playback');
+// External play while busy must pause the video back immediately.
+api.lock(true);
+video.paused = false;
+video.dispatch('play');
+assert.equal(video.paused, true, 'External play while busy must re-pause video');
+api.lock(false);
+
 video.play = async () => { throw new Error('Playback denied'); };
 await api.playFrom(1);
 assert.equal(documentStub.querySelector('#play').textContent, '▶');

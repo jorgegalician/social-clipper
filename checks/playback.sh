@@ -63,6 +63,8 @@ if [ "${1:-}" = --self-test ]; then
   expect_failure 'left crop row' crop
   expect_failure 'held speaker panel' early "$tmp/held"
   expect_failure 'premature crop flash' flash "$tmp/held"
+  sed "s/activeV.addEventListener('play',onVideoPlay);//" studio.html >"$tmp/studio.html"
+  expect_failure 'mediaKey: wrong playhead'
 fi
 
 if [ "${1:-}" = --resolve ]; then

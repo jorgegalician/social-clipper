@@ -129,6 +129,13 @@
     await wait(200);
     await measure('loop',0,playhead+1);
     toggle();
+    seekTo(0.5);
+    await wait(150);
+    await activeV.play();
+    await measure('mediaKey',0,1.5);
+    activeV.pause();
+    await wait(100);
+    check(!playing && $('#play').textContent==='▶', 'mediaKey pause did not sync');
     if (phase==='edit') await verifyEditor(check, wait, report);
     await report('pass','');
   } catch (e) { await report('fail',String(e)+" "+e.stack); }

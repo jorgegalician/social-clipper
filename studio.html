@@ -691,6 +691,26 @@ async function playFrom(fromTime,stopAt=null){
  }
  if(seq===playSeq&&playing)rafId=requestAnimationFrame(tick)
 }
+function onVideoPlay(){
+ if(activeV.paused)return;
+ if(!d||busy){activeV.pause();return}
+ if(playing)return;
+ const t=activeV.ended||activeV.currentTime>=clipDur()-.05?0:activeV.currentTime;
+ playFrom(t)
+}
+function onVideoPause(){
+ if(!playing||!activeV.paused)return;
+ playhead=Math.min(clipDur(),activeV.currentTime);
+ pausePlayer()
+}
+activeV.addEventListener('play',onVideoPlay);
+activeV.addEventListener('pause',onVideoPause);
+if(typeof navigator!=='undefined'&&navigator.mediaSession){
+ try{
+  navigator.mediaSession.setActionHandler('play',()=>{if(d&&!busy&&!playing)playFrom(playhead>=clipDur()-.05?0:playhead)});
+  navigator.mediaSession.setActionHandler('pause',()=>{if(playing)pausePlayer()});
+ }catch(_){}
+}
 
 let shots=[],follow=false,fullSplit=false,splitZoom=0.68,selectedShot=0,tlZoom=1,lastRulerStep=0;
 let previewEnd=null;
