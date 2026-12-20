@@ -173,6 +173,13 @@ class BridgeTests(unittest.TestCase):
         expected_pan = (0.5 - (1.0 / (2.0 * ((1920.0 / 1080.0) / (1080.0 / 1920.0))))) * 1080
         self.assertAlmostEqual(clip.props['Pan'], expected_pan, places=3)
 
+    def test_split_can_reverse_or_use_two_people_on_one_side(self):
+        with mock.patch.object(bridge,'r',mock.Mock(SCALE_FILL=1),create=True):
+            for top,x,other in [(True,.80,.2),(False,.25,.8),(False,.39,.17),(True,.61,.8)]:
+                clip=FakeClip(0,48)
+                bridge.crop_split(clip,x,1080,1920,1920,1080,top,.9,.28,other)
+                self.assertAlmostEqual(.5-clip.props['Pan']/(1080*.9),x)
+
     def test_split_crops_stay_on_their_own_side(self):
         with mock.patch.object(bridge, 'r', mock.Mock(SCALE_FILL=1), create=True):
             for sw, sh in [(1280,720), (1440,1080), (2560,1080)]:

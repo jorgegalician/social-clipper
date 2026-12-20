@@ -61,6 +61,8 @@
 .insp-actions{display:flex;gap:6px;flex-wrap:wrap}
 .insp-actions button{background:#3d374c;font-size:12px;padding:5px 9px}
 .insp-actions button:hover{background:#564c6b}
+.tl-clip.extra,.mode-pills button.extra[aria-pressed=true]{background:#205248;border-color:#64c9ad;color:#d9fff1}
+.mode-pills button.add-speaker{color:var(--lilac);background:transparent;border-style:dashed}
 .mode-pills{display:flex;gap:6px;flex-wrap:wrap}
 .mode-pills button{flex:1;min-width:92px;background:#353143;border:1px solid #4b455e;font-size:12px;font-weight:600;padding:8px 10px}
 .mode-pills button:hover{background:#474159}
@@ -116,6 +118,44 @@ body.busy{cursor:progress}
 .modal-note{margin:0;font-size:12px;color:var(--dim);line-height:1.45}
 
 @media(max-width:850px){header strong{display:none}header button{padding:7px}nav{gap:14px}}
+nav{gap:clamp(7px,1.3vw,20px);overflow-x:auto;flex-shrink:0;font-size:13px}
+#people{container-type:inline-size;min-height:0;overflow:auto;padding-right:4px;padding-bottom:12px}
+.peopleHead,.person,.colorToggle,#viewTimes,.pairRow,.removeConfirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.peopleHead{justify-content:space-between;margin:2px 0 10px}
+#people button,.pairRow select,#lines select{font-size:12px;padding:6px 9px;background:#393547}
+#people #newPerson{background:var(--lilac);color:#241935;font-weight:600}
+#sourceView{position:relative;max-width:480px;margin:auto;background:#17151e;border-radius:8px;overflow:hidden}
+#wide{display:block;width:100%;height:auto}
+#sourceView.placing{cursor:crosshair;outline:2px solid var(--lilac);outline-offset:-2px}
+#people .pin{position:absolute;transform:translateX(-50%);border:1px solid var(--pc);color:var(--pc);background:#191721ee;font-weight:650;font-size:11px;max-width:27%;padding:3px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#viewTimes{margin:8px 0}
+#viewTimes button{flex:1;white-space:nowrap}
+#people button[aria-pressed=true]{background:#504267;color:white;box-shadow:inset 0 -2px var(--lilac)}
+#people p,.person small{color:var(--dim);font-size:12px;line-height:1.4;margin:7px 0}
+.colorToggle{font-weight:550;font-size:13px;padding:8px 0;border-bottom:1px solid #474451}
+.person{padding:9px 0;border-bottom:1px solid #393644;gap:7px}
+.person canvas{border:2px solid var(--pc);border-radius:50%;width:39px;height:39px;background:#17151e}
+.personInfo{flex:1;min-width:85px}
+.personInfo small{display:block;margin:0}
+.personName{width:100%;padding:3px 4px;margin-left:-4px;background:transparent;border-radius:5px;border:1px solid transparent;font-size:13px;font-weight:600}
+.personName:hover,.personName:focus{border-color:#665c7d;background:#312d40}
+.person input[type=color]{width:28px;height:27px;padding:1px;background:none;border:none;cursor:pointer}
+#people .exclude{color:#ffb4a2;background:transparent}
+#people button:hover{filter:brightness(1.25)}
+.removeConfirm{width:100%;font-size:12px;background:#332935;padding:9px;border-radius:6px}
+.pairRow{font-size:12px}.pairRow select{max-width:34%}.pairRow .swapPair{background:#3d374c;padding:5px 8px;font-size:13px;line-height:1}
+#lines select{max-width:32%;border-left:3px solid var(--pc,var(--dim))}
+#lines input{width:0}
+#lines div button{white-space:nowrap}
+.peopleColumns{display:grid;grid-template-columns:1fr;gap:12px}
+@container (min-width:570px){
+ .peopleColumns{grid-template-columns:minmax(0,1.1fr) minmax(280px,1fr);gap:14px}
+ .peopleColumns>div{min-width:0}
+ .colorToggle{padding-top:2px}
+ #people .person button{padding:5px}
+ .person{gap:5px}
+ #people .pin{max-width:30%;font-size:10px;padding:2px 4px}
+}
 </style>
 <header>
 <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 9v8m5-13v18m5-15v12m5-9v6m5-10v14"/></svg>
@@ -135,7 +175,7 @@ body.busy{cursor:progress}
 <label><input type="checkbox" id="fitCaptions"><span id="fitLabel">Fit captions</span></label>
 </div></aside>
 <div id="paneSplitter" role="separator" aria-orientation="vertical" title="Drag to resize preview (double-click to reset)"></div>
-<section><nav><button id="looks" aria-pressed="true">Styles</button><button id="edit" aria-pressed="false">Transcript</button><button id="focus" aria-pressed="false">Framing</button><button id="exportTab" aria-pressed="false">Export</button></nav>
+<section><nav><button id="peopleTab" aria-pressed="false">People</button><button id="looks" aria-pressed="true">Styles</button><button id="edit" aria-pressed="false">Transcript</button><button id="focus" aria-pressed="false">Framing</button><button id="exportTab" aria-pressed="false">Export</button></nav>
 <div id="delivery" hidden>
 <h3 id="deliveryHeading">Export from Resolve</h3>
 <p id="summary"></p>
@@ -148,6 +188,16 @@ body.busy{cursor:progress}
 <button id="direct">Save &amp; export current timeline</button>
 <p id="exportHint"></p></div>
 <div id="intro" hidden></div>
+<div id="people" hidden>
+ <div class="peopleHead"><strong id="peopleTitle"></strong><button id="newPerson"></button></div>
+ <div class="peopleColumns"><div>
+ <div id="sourceView"><canvas id="wide" width="640" height="360"></canvas><div id="pins"></div></div>
+ <div id="viewTimes"></div>
+ <p id="placeHint"></p>
+ </div><div>
+ <div id="peopleList"></div>
+ </div></div>
+</div>
 <div id="framing" hidden>
 <div class="framing-card">
 <div class="framing-checks">
@@ -211,6 +261,14 @@ const STRINGS={
   exportFolder:'Export folder',saveTo:'Save to',choose:'Choose…',open:'Open',desktop:'Desktop',
   settingsNote:'These preferences are saved automatically on this Mac.',
   playPause:'Play or pause',playhead:'Playhead',
+  tabPeople:'People',peopleTitle:'People · {n}',
+  peopleHint:'Edit names below. Position a person in this view or select another label to swap identities.',
+  placeNew:'Click a face in the original video to add someone to this view.',
+  placeExisting:'Click a face to position this person, or click a name on the video to assign that seat.',
+  excluded:'Excluded',offView:'Outside this view',shotCount:'{n} shots',
+  linkHere:'Place here',place:'Position',exclude:'Remove',restore:'Restore',confirmRemove:'Remove person',
+  removeInfo:'Remove {name}? {n} shots may change. The next available person will be used, or a center crop if none remain. Audio stays intact.',
+  centerCrop:'Center',topPerson:'Top',bottomPerson:'Bottom',swapPair:'Swap top and bottom',
   tabStyles:'Styles',tabTranscript:'Transcript',tabFraming:'Framing',tabExport:'Export',
   filterAll:'All styles',filterEnergetic:'Energetic',filterEditorial:'Editorial',
   size:'Size',sizeSmall:'Small',sizeMedium:'Medium',sizeLarge:'Large',
@@ -219,7 +277,7 @@ const STRINGS={
   captions:'Captions',reveal:'Show in Finder',cancel:'Cancel',
   applyCopy:'Apply to copy',createReel:'Create Reel',plusExport:' + export',
   connecting:'Connecting to Resolve…',
-  loading:'Reading the clip, transcribing speech and checking both speakers…',
+  loading:'Reading the clip, transcribing speech and locating speakers…',
   readyMarked:'New 9:16 timeline · Original camera audio',
   readyReel:'Review your captions and framing before applying.',
   fromTime:'From {time} · ',
@@ -229,10 +287,13 @@ const STRINGS={
   follow:'Follow the speaker',
   fullSplit:'Full split ⬓',
   fullSplitTitle:'Toggle between multi-framing cuts and full-clip split screen',
-  fullSplitInfo:'Full clip · Split screen (both)',
-  fullSplitNote:'The entire clip uses top/bottom split screen. Toggle off to return to your framing cuts.',
+  fullSplitInfo:'Full clip · Split screen',
+  fullSplitNote:'Choose two people per view. Views with fewer than two use a single crop.',
   backToCuts:'Back to timeline cuts',
   splitZoom:'Split zoom',
+  speaker:'Speaker {n}',addSpeaker:'+ Add speaker',position:'Position',outerSplit:'Split · outer seats',
+  positionHint:'Position applies to this speaker across shots in this camera view.',
+  groupHint:'Choose a speaker for each shot. In Split, choose who appears above and below.',
   confReliable:'Two seats detected. Drag the handles between blocks to fine-tune crossovers.',
   confUnreliable:'Two seats were hard to detect. Check the crops before enabling Follow.',
   confCoverage:'One seat disappears in parts of this clip. Auto framing favors the visible host there; manual edits override it.',
@@ -266,6 +327,14 @@ const STRINGS={
   exportFolder:'Carpeta de exportación',saveTo:'Guardar en',choose:'Cambiar…',open:'Abrir',desktop:'Escritorio',
   settingsNote:'Estas preferencias se guardan automáticamente en este Mac.',
   playPause:'Reproducir o pausar',playhead:'Cabezal de reproducción',
+  tabPeople:'Personas',peopleTitle:'Personas · {n}',
+  peopleHint:'Edita los nombres abajo. Sitúa a cada persona en esta vista o elige otra etiqueta para intercambiar identidades.',
+  placeNew:'Haz clic en una cara del vídeo original para añadir a alguien a esta vista.',
+  placeExisting:'Haz clic en una cara para situar a esta persona o en un nombre del vídeo para asignarle ese lugar.',
+  excluded:'Excluida',offView:'Fuera de esta vista',shotCount:'{n} planos',
+  linkHere:'Situar aquí',place:'Situar',exclude:'Quitar',restore:'Restaurar',confirmRemove:'Quitar persona',
+  removeInfo:'¿Quitar a {name}? Pueden cambiar {n} planos. Se usará otra persona disponible o el centro si no queda nadie. El audio se conserva.',
+  centerCrop:'Centro',topPerson:'Arriba',bottomPerson:'Abajo',swapPair:'Intercambiar arriba y abajo',
   tabStyles:'Estilos',tabTranscript:'Transcripción',tabFraming:'Encuadre',tabExport:'Exportar',
   filterAll:'Todos',filterEnergetic:'Dinámicos',filterEditorial:'Editoriales',
   size:'Tamaño',sizeSmall:'Pequeño',sizeMedium:'Mediano',sizeLarge:'Grande',
@@ -274,7 +343,7 @@ const STRINGS={
   captions:'Subtítulos',reveal:'Mostrar en Finder',cancel:'Cancelar',
   applyCopy:'Aplicar en copia',createReel:'Crear Reel',plusExport:' + exportar',
   connecting:'Conectando con Resolve…',
-  loading:'Leyendo el clip, transcribiendo el audio y analizando a ambas personas…',
+  loading:'Leyendo el clip, transcribiendo el audio y localizando a los participantes…',
   readyMarked:'Nueva línea 9:16 · Audio original de cámara',
   readyReel:'Revisa los subtítulos y el encuadre antes de aplicar.',
   fromTime:'Desde {time} · ',
@@ -284,10 +353,13 @@ const STRINGS={
   follow:'Seguir a quien habla',
   fullSplit:'Todo en doble ⬓',
   fullSplitTitle:'Alterna entre el timeline con cortes y todo el clip en pantalla dividida',
-  fullSplitInfo:'Clip completo · Pantalla dividida (ambas)',
-  fullSplitNote:'Todo el clip usa pantalla dividida arriba/abajo. Desactívalo para volver a tus cortes en el timeline.',
+  fullSplitInfo:'Clip completo · Pantalla dividida',
+  fullSplitNote:'Elige dos personas por vista. Si hay menos de dos, se usa un solo encuadre.',
   backToCuts:'Volver a los cortes',
   splitZoom:'Zoom doble',
+  speaker:'Persona {n}',addSpeaker:'+ Añadir persona',position:'Posición',outerSplit:'Doble · extremos',
+  positionHint:'La posición se aplica a esta persona en todos los planos de esta vista.',
+  groupHint:'Elige a una persona por plano. En Doble, elige quién aparece arriba y abajo.',
   confReliable:'Dos asientos detectados. Arrastra los tiradores entre bloques para ajustar cada cambio.',
   confUnreliable:'Costó detectar dos asientos. Revisa los encuadres antes de seguir.',
   confCoverage:'Uno de los asientos desaparece en partes del clip. El encuadre automático prioriza a la persona visible; los cambios manuales prevalecen.',
@@ -378,6 +450,7 @@ function applyLanguage(){
  $('#marks').textContent=tr('loadIO');
  $('#settingsBtn').title=tr('settings');$('#settingsBtn').setAttribute('aria-label',tr('settings'));
  $('#play').setAttribute('aria-label',tr('playPause'));
+ $('#peopleTab').textContent=tr('tabPeople');
  $('#looks').textContent=tr('tabStyles');
  $('#edit').textContent=tr('tabTranscript');
  $('#focus').textContent=tr('tabFraming');
@@ -441,7 +514,7 @@ function applyLanguage(){
  applySettings();
  updateExportPathUI();
  updateTitle();
- if(d){renderShots();transcript();exportState()}
+ if(d){renderShots();transcript();exportState();shownView=null;redraw()}
  else{$('#apply').textContent=tr('applyCopy')}
  if(lastStatus.key)statusKey(lastStatus.key,lastStatus.vars,lastStatus.bad);
 }
@@ -767,11 +840,24 @@ async function playFrom(fromTime,stopAt=null){
  $('#play').textContent='Ⅱ';
  // Keep sound, picture and captions on the same media clock, including after seeks.
  activeV.muted=false;
+ // Keep the audio stream active as we fade in after a seek or resume.
+ const initialVolume=startT>.02 ? .01 : 1;
+ activeV.volume=initialVolume;
  activeV.loop=stopAt===null;
  try{
   seekVideo(startT);
   trackPicture(seq);
-  await activeV.play()
+  await activeV.play();
+  if(initialVolume<1&&seq===playSeq){
+   const t0=performance.now();
+   const ramp=()=>{
+    if(seq!==playSeq||!playing)return;
+    const v=Math.min(1,initialVolume+(performance.now()-t0)/30);
+    activeV.volume=v;
+    if(v<1)requestAnimationFrame(ramp)
+   };
+   requestAnimationFrame(ramp)
+  }
  }catch(e){
   if(seq===playSeq){pausePlayer();statusKey('previewError',null,true)}
   return
@@ -812,8 +898,15 @@ function limits(i){
  return [shots[i-1][0]+1,(shots[i+1]?.[0]??d.frames)-1]
 }
 function shift(i,value){
- const [lo,hi]=limits(i);
+ let [lo,hi]=limits(i);
+ const view=d.views?.find(v=>v.frame===shots[i][0]);
+ // Keep camera changes in order even if a speaker cut was removed.
+ for(const v of d.views||[]){
+  if(v.frame<shots[i][0])lo=Math.max(lo,v.frame+1);
+  if(v.frame>shots[i][0])hi=Math.min(hi,v.frame-1)
+ }
  shots[i][0]=Math.max(lo,Math.min(hi,Math.round(value)));
+ if(view){view.frame=shots[i][0];transcript()}
  follow=true;$('#follow').checked=true;selectedShot=i;
  pausePlayer(shots[i][0]/d.fps);
  updateTimelineGeometry();renderInspector();redraw()
@@ -827,21 +920,228 @@ function shotIndex(){return fullSplit?0:Math.max(0,shots.findLastIndex(s=>s[0]<=
 function validGroups(raw){
  return Array.isArray(raw)&&raw.every(g=>g&&typeof g==='object'&&Number.isFinite(g.start)&&Number.isFinite(g.end)&&g.end>g.start&&typeof g.text==='string'&&Array.isArray(g.at))
 }
-function sanitizeShots(raw,totalFrames){
+// Mode 2 stays reserved for split in existing drafts and timeline metadata.
+function speakerMode(index){return index<2?index:index+1}
+function speakerIndex(mode){return mode<2?mode:mode-1}
+function initialLayouts(meta){
+ return (meta.layouts||[{frame:0,centers:meta.centers,faceY:meta.faceY}]).map(layout=>({
+  frame:layout.frame,centers:[...layout.centers],faceY:[...(layout.faceY||[])]
+ }))
+}
+function restoreLayouts(meta){
+ const saved=meta.saved?.layouts;
+ if(Array.isArray(saved)&&saved.length&&saved.every((l,i)=>
+  Number.isInteger(l?.frame)&&(i?l.frame>saved[i-1].frame:l.frame===0)&&l.frame<meta.frames&&
+  Array.isArray(l.centers)&&l.centers.length>=2&&l.centers.every(x=>Number.isFinite(x)&&x>=0&&x<=1)&&
+  Array.isArray(l.faceY)&&l.faceY.every(y=>Number.isFinite(y)&&y>=0&&y<=1)))return JSON.parse(JSON.stringify(saved));
+ return initialLayouts(meta)
+}
+function layoutAt(frame){
+ return (d.views||d.layouts)?.findLast(l=>l.frame<=frame)||d
+}
+// Shots use view-local seat numbers. People keep their own stable indices, including when excluded.
+const palette=['#84daef','#d0b1ff','#8ce3c6','#ffc487','#ff9fb7','#fff17e'];
+function newProfile(id){
+ return {name:'',color:palette[id%palette.length],active:true}
+}
+function initPeople(meta){
+ const saved=meta.saved;
+ const profiles=Array.isArray(saved?.people)?saved.people:[];
+ const count=Math.max(profiles.length,...meta.views.map(v=>v.centers.length));
+ meta.people=Array.from({length:count},(_,i)=>{
+  const p=profiles[i],base=newProfile(i);
+  if(typeof p?.name==='string')base.name=p.name.trim().slice(0,40);
+  if(typeof p?.color==='string'&&/^#[a-f0-9]{6}$/i.test(p.color))base.color=p.color;
+  base.active=p?.active!==false;
+  return base
+ });
+ for(const v of meta.views){
+  if(!Array.isArray(v.ids)||v.ids.length!==v.centers.length||new Set(v.ids).size!==v.ids.length||
+     !v.ids.every(id=>Number.isInteger(id)&&meta.people[id]))v.ids=v.centers.map((_,k)=>k)
+ }
+}
+function personName(id){return d.people[id]?.name||tr('speaker',{n:id+1})}
+function personShortName(id){return d.people[id]?.name?.trim()||('P'+(id+1))}
+function available(view){
+ return view.centers.map((_,k)=>k).filter(k=>!view.ids||d.people[view.ids[k]]?.active)
+}
+function chosenSide(side,view){
+ if(!view.ids)return side;
+ const seats=available(view);
+ if(side===2&&seats.length>=2)return 2;
+ if(side!==2&&seats.includes(speakerIndex(side)))return side;
+ return seats.length?speakerMode(seats[0]):-1
+}
+function pairSeats(view,ids){
+ const seats=available(view).sort((a,b)=>view.centers[a]-view.centers[b]);
+ const pair=Array.isArray(ids)?ids.map(id=>view.ids?.indexOf(id)):[];
+ if(pair.length===2&&pair[0]!==pair[1]&&pair.every(k=>seats.includes(k)))return pair;
+ return [seats[0],seats.at(-1)]
+}
+function splitLabel(view,ids){
+ const seats=pairSeats(view,ids);
+ if(seats.length<2||seats[0]==null||seats[1]==null||!view.ids)return tr('splitShort');
+ return personShortName(view.ids[seats[0]])+' / '+personShortName(view.ids[seats[1]])
+}
+function addSeat(view,x,y,id=d.people.length){
+ if(id===d.people.length)d.people.push(newProfile(id));
+ const existing=view.ids.indexOf(id);
+ const k=existing<0?view.ids.length:existing;
+ view.ids[k]=id;view.centers[k]=x;
+ while(view.faceY.length<k)view.faceY.push(.28);
+ view.faceY[k]=y;
+ return k
+}
+function makeButton(text,action,cls=''){
+ const b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=action;return b
+}
+let shownView=null,placing=null,wideTime=null;
+function refreshPeople(){
+ placing=null;shownView=null;
+ transcript();renderShots();redraw(true);save()
+}
+function placePerson(view,x,y,seat=-1){
+ if(placing===null)return;
+ const id=placing;
+ if(seat>=0&&id<d.people.length){
+  const old=view.ids.indexOf(id);
+  if(old>=0)view.ids[old]=view.ids[seat];
+  view.ids[seat]=id
+ }else addSeat(view,x,y,id);
+ refreshPeople();
+ const input=$('#personName'+id);
+ if(input){input.focus();input.select()}
+}
+$('#wide').onclick=e=>{
+ const rect=e.target.getBoundingClientRect();
+ placePerson(layoutAt(currentFrame()),(e.clientX-rect.left)/rect.width,(e.clientY-rect.top)/rect.height)
+};
+function choosePlacement(id){
+ pausePlayer();placing=placing===id?null:id;
+ renderPeople(layoutAt(currentFrame()));
+ drawPeople(currentFrame())
+}
+$('#newPerson').onclick=()=>choosePlacement(d.people.length);
+function renderPeople(view){
+ shownView=view;wideTime=null;
+ const count=d.people.filter(p=>p.active).length;
+ $('#peopleTitle').textContent=tr('peopleTitle',{n:count});
+ $('#newPerson').textContent=tr(placing===null?'addSpeaker':'cancel');
+ $('#sourceView').classList.toggle('placing',placing!==null);
+ $('#placeHint').textContent=tr(placing===null?'peopleHint':placing===d.people.length?'placeNew':'placeExisting');
+ const times=$('#viewTimes'),pins=$('#pins'),list=$('#peopleList');
+ times.replaceChildren();pins.replaceChildren();list.replaceChildren();
+ times.hidden=d.views.length<2;
+ for(const v of d.views){
+  const b=makeButton(fmt(v.frame/d.fps)+' · '+tr('peopleTitle',{n:available(v).length}),()=>{
+   placing=null;pausePlayer(v.frame/d.fps)
+  });
+  b.setAttribute('aria-pressed',v===view);times.append(b)
+ }
+ const counts=d.people.map(()=>0);
+ for(const shot of shots){
+  const v=layoutAt(shot[0]);
+  const side=chosenSide(fullSplit?2:shot[1],v);
+  const seats=side===2?pairSeats(v,fullSplit?v.pair:shot[2]):[speakerIndex(side)];
+  for(const k of new Set(seats))if(v.ids[k]!=null)counts[v.ids[k]]++
+ }
+ d.people.forEach((p,id)=>{
+  const k=view.ids.indexOf(id),name=personName(id);
+  const row=document.createElement('div');row.className='person';row.style.setProperty('--pc',p.color);
+  const info=document.createElement('div');info.className='personInfo';
+  const input=document.createElement('input');input.className='personName';input.id='personName'+id;
+  input.maxLength=40;input.value=name;input.setAttribute('aria-label',tr('speaker',{n:id+1}));
+  input.onfocus=()=>{if(playing)pausePlayer();input.select()};
+  input.oninput=()=>{
+   p.name=input.value.trim();
+   if(pin)pin.textContent=personName(id);
+   scheduleSave()
+  };
+  input.onchange=()=>{input.value=personName(id);renderShots();transcript();save()};
+  const detail=document.createElement('small');
+  detail.textContent=!p.active?tr('excluded'):k<0?tr('offView'):tr('shotCount',{n:counts[id]});
+  info.append(input,detail);
+  let pin;
+  if(k>=0&&p.active){
+   const face=document.createElement('canvas');face.width=face.height=80;face.dataset.seat=k;
+   row.append(face);
+   pin=makeButton(name,()=>{
+    if(placing!==null)placePerson(view,view.centers[k],view.faceY[k]??.28,k);
+    else{input.focus();input.select()}
+   },'pin');
+   pin.style.setProperty('--pc',p.color);
+   pin.style.left=Math.max(14,Math.min(86,view.centers[k]*100))+'%';
+   pin.style.top=Math.min(82,100*(view.faceY[k]??.28)+14+(k%2)*15)+'%';
+   pins.append(pin)
+  }
+  row.append(info);
+  if(p.active){
+   const place=makeButton(tr(k<0?'linkHere':'place'),()=>choosePlacement(id),'placePerson');
+   place.setAttribute('aria-pressed',placing===id);
+   row.append(place)
+  }
+  const toggle=makeButton(tr(p.active?'exclude':'restore'),()=>{
+   if(playing)pausePlayer();
+   const commit=()=>{p.active=!p.active;refreshPeople()};
+   if(!p.active||!counts[id])return commit();
+   list.querySelector('.removeConfirm')?.remove();
+   const confirm=document.createElement('div');confirm.className='removeConfirm';
+   confirm.append(tr('removeInfo',{name,n:counts[id]}),makeButton(tr('cancel'),()=>confirm.remove()),
+     makeButton(tr('confirmRemove'),commit,'confirmRemove'));
+   row.append(confirm);confirm.scrollIntoView({block:'nearest'})
+  },p.active?'exclude':'restore');
+  row.append(toggle);list.append(row)
+ })
+}
+function drawPeople(frame){
+ const view=layoutAt(frame);
+ if(shownView!==view){placing=null;renderPeople(view)}
+ const canvas=$('#wide'),w=activeV.videoWidth,h=activeV.videoHeight;
+ if(!w||!h||activeV.readyState<2||activeV.seeking)return;
+ // Keep a still for identification during playback. Scrubbing updates the source frame.
+ const time=pictureTime??activeV.currentTime;
+ if(time===wideTime||playing&&(wideTime!==null||pictureId!==null&&pictureTime===null))return;
+ const portraits=wideTime===null;
+ wideTime=time;
+ const height=Math.round(640*h/w);
+ if(canvas.height!==height)canvas.height=height;
+ canvas.getContext('2d').drawImage(activeV,0,0,640,height);
+ const size=h*.32;
+ if(!portraits)return;
+ for(const face of document.querySelectorAll('#peopleList canvas')){
+  const k=Number(face.dataset.seat);
+  const x=Math.max(0,Math.min(w-size,w*view.centers[k]-size/2));
+  const y=Math.max(0,Math.min(h-size,h*(view.faceY[k]??.28)-size/2));
+  face.getContext('2d').drawImage(activeV,x,y,size,size,0,0,80,80)
+ }
+}
+
+function modeLabel(mode,frame,pair){
+ const v=layoutAt(frame);
+ mode=chosenSide(mode,v);
+ if(mode<0)return tr('centerCrop');
+ if(v.ids&&mode!==2)return personName(v.ids[speakerIndex(mode)]);
+ if(mode===2)return v.ids?splitLabel(v,pair):tr('splitShort');
+ if(layoutAt(frame).centers.length===2&&mode<2)return tr(mode?'right':'left');
+ return tr('speaker',{n:speakerIndex(mode)+1})
+}
+function sanitizeShots(raw,totalFrames,count=2){
  if(!Array.isArray(raw)||!raw.length)return [[0,0]];
  const out=[];
  for(const s of raw){
   if(!Array.isArray(s)||s.length<2)continue;
   const f=Math.round(Number(s[0])),side=Number(s[1]);
   if(!Number.isFinite(f)||f<0||f>=totalFrames)continue;
-  if(side!==0&&side!==1&&side!==2)continue;
-  if(!out.length){out.push([0,side])}
-  else if(f>out.at(-1)[0]){out.push([f,side])}
+  if(!Number.isInteger(side)||side<0||side>count)continue;
+  if(out.length&&f<=out.at(-1)[0])continue;
+  const shot=[out.length?f:0,side];
+  if(side===2&&Array.isArray(s[2])&&s[2].length===2&&s[2].every(Number.isInteger))shot.push(s[2]);
+  out.push(shot)
  }
  return out.length?out:[[0,0]]
 }
-function applyCoverage(baseShots,cov,totalFrames,fps=24){
- const clean=sanitizeShots(baseShots,totalFrames);
+function applyCoverage(baseShots,cov,totalFrames,fps=24,count=2){
+ const clean=sanitizeShots(baseShots,totalFrames,count);
  if(!cov||!cov.length)return clean;
  const pts=new Set(clean.map(s=>s[0]));
  const covPts=new Set();
@@ -869,7 +1169,7 @@ function applyCoverage(baseShots,cov,totalFrames,fps=24){
 }
 function autoShotsFor(meta){
  const base=config.allowSplit===false?meta.shots:(meta.splitShots||meta.shots);
- return applyCoverage(base,meta.coverage,meta.frames,meta.fps||24)
+ return applyCoverage(base,meta.coverage,meta.frames,meta.fps||24,meta.centers?.length)
 }
 function restoredShots(meta){
  const saved=meta.saved;
@@ -882,18 +1182,26 @@ function restoredShots(meta){
    if(JSON.stringify(saved.shots)===JSON.stringify(covered(old)))return covered(meta[key])
   }
  }
- return saved.v>=2?sanitizeShots(saved.shots,meta.frames):applyCoverage(saved.shots,meta.coverage,meta.frames,meta.fps||24)
+ const count=Math.max(meta.centers?.length||2,...(meta.views||[]).map(l=>l.centers.length));
+ return saved.v>=2?sanitizeShots(saved.shots,meta.frames,count):applyCoverage(saved.shots,meta.coverage,meta.frames,meta.fps||24,count)
 }
-function modeForSide(side){
- const fy=d.faceY||[0.28,0.28];
- if(side===2)return {kind:'split',top:d.centers[0],bottom:d.centers[1],zoom:splitZoom,faceYTop:fy[0],faceYBot:fy[1]};
- return {kind:'single',center:d.centers[side===1?1:0]}
+function modeForSide(side,frame=0,pair){
+ const view=layoutAt(frame),{centers,faceY=[]}=view;
+ side=chosenSide(side,view);
+ if(side<0)return {kind:'single',center:.5};
+ if(side===2){
+  const [first,last]=pairSeats(view,pair);
+  return {kind:'split',top:centers[first],bottom:centers[last],zoom:splitZoom,
+          faceYTop:faceY[first]??.28,faceYBot:faceY[last]??.28}
+ }
+ const index=speakerIndex(side);
+ return {kind:'single',center:centers[index]??d.centers[index]??centers[0]}
 }
 function effectiveModeAt(frame){
- if(fullSplit)return modeForSide(2);
+ if(fullSplit)return modeForSide(2,frame,layoutAt(frame).pair);
  if(follow){
   const s=shots.findLast(x=>x[0]<=frame)||shots[0]||[0,0];
-  return modeForSide(s[1])
+  return modeForSide(s[1],frame,s[2])
  }
  if(d.marked){
   const s0=shots[0]?.[1]??0;
@@ -907,18 +1215,12 @@ function sameCut(a,b){
  return true
 }
 function cuts(){
- if(fullSplit){
-  const m=modeForSide(2);
-  return [[0,'split',m.top,m.bottom,m.zoom,m.faceYTop,m.faceYBot]]
- }
- if(!follow&&!d.marked)return [];
- if(!follow){
-  const m=effectiveModeAt(0);
-  return [[0,m.center]]
- }
+ if(!follow&&!fullSplit)return d.marked?[[0,effectiveModeAt(0).center]]:[];
  const result=[];
- for(const [f,side] of shots){
-  const m=modeForSide(side);
+ const starts=new Set(fullSplit?[0]:shots.map(s=>s[0]));
+ for(const view of d.views||d.layouts||[])starts.add(view.frame);
+ for(const f of [...starts].sort((a,b)=>a-b)){
+  const m=effectiveModeAt(f);
   const entry=m.kind==='split'?[f,'split',m.top,m.bottom,m.zoom,m.faceYTop,m.faceYBot]:[f,m.center];
   if(!result.length||!sameCut(result.at(-1),entry))result.push(entry)
  }
@@ -930,7 +1232,8 @@ function insertShotAt(i,frame){
  if(end-start<2)return statusKey('shotTooShort',null,true);
  const f=Math.max(start+1,Math.min(end-1,Math.round(frame)));
  const curSide=shots[i][1];
- const nextSide=curSide===0?1:0;
+ const choices=available(layoutAt(f)).map(speakerMode);
+ const nextSide=choices.length?choices[(choices.indexOf(curSide)+1)%choices.length]:0;
  shots.splice(i+1,0,[f,nextSide]);
  selectedShot=i+1;follow=true;
  changeShots()
@@ -971,6 +1274,35 @@ function updatePlayheadUI(){
   el.classList.toggle('selected',fullSplit||i===selectedShot)
  })
 }
+function pairControls(box,view,shot){
+ const seats=available(view);
+ if(seats.length<2)return;
+ const pair=pairSeats(view,shot?shot[2]:view.pair).map(k=>view.ids[k]);
+ const row=document.createElement('div');row.className='pairRow';
+ if(!shot)row.append(fmt(view.frame/d.fps));
+ const applyPair=next=>{
+  if(shot)shot[2]=next;else view.pair=next;
+  if(!shot)pausePlayer(view.frame/d.fps);
+  changeShots()
+ };
+ const selects=['topPerson','bottomPerson'].map((label,j)=>{
+  const select=document.createElement('select');
+  select.setAttribute('aria-label',tr(label));
+  for(const k of seats)select.add(new Option(personName(view.ids[k]),String(view.ids[k])));
+  select.value=String(pair[j]);
+  select.onchange=()=>{
+   const id=Number(select.value),next=[...pair];
+   if(next[1-j]===id)next[1-j]=next[j];
+   next[j]=id;
+   applyPair(next)
+  };
+  return [tr(label),select]
+ });
+ const swapBtn=makeButton('⇅',()=>applyPair([pair[1],pair[0]]),'swapPair');
+ swapBtn.title=tr('swapPair');swapBtn.setAttribute('aria-label',tr('swapPair'));
+ row.append(selects[0][0],selects[0][1],swapBtn,selects[1][0],selects[1][1]);
+ box.append(row)
+}
 function renderInspector(){
  const box=$('#shotInspector');box.replaceChildren();
  if(!d||!shots.length)return;
@@ -984,10 +1316,12 @@ function renderInspector(){
   head.append(title,backBtn);
   const note=document.createElement('p');note.textContent=tr('fullSplitNote');
   box.append(head,note);
+  for(const view of d.views)pairControls(box,view);
   return
  }
  selectedShot=Math.max(0,Math.min(shots.length-1,selectedShot));
- const i=selectedShot,[frame,side]=shots[i],end=shots[i+1]?.[0]??d.frames;
+ const i=selectedShot,[frame,requested]=shots[i],end=shots[i+1]?.[0]??d.frames;
+ const side=chosenSide(requested,layoutAt(frame));
  const head=document.createElement('div');head.className='insp-head';
  const title=document.createElement('span');title.className='insp-title';
  title.textContent=tr('shotLabel',{n:i+1})+' · '+(frame/d.fps).toFixed(2)+' s → '+(end/d.fps).toFixed(2)+' s ('+((end-frame)/d.fps).toFixed(2)+' s)';
@@ -1005,14 +1339,49 @@ function renderInspector(){
  head.append(title,actions);box.append(head);
 
  const pills=document.createElement('div');pills.className='mode-pills';
- const modes=[[0,tr('left'),'m-0'],[1,tr('right'),'m-1'],[2,tr('splitMode'),'m-2']];
+ const view=layoutAt(frame);
+ const modes=available(view).map(k=>[speakerMode(k),modeLabel(speakerMode(k),frame),k<2?'m-'+k:'extra']);
+ if(modes.length>=2)modes.push([2,'⬓ '+splitLabel(view,shots[i][2]),'m-2']);
  for(const [val,label,cls] of modes){
   const b=document.createElement('button');b.className=cls;b.textContent=label;
   b.setAttribute('aria-pressed',side===val);
-  b.onclick=()=>{follow=true;shots[i][1]=val;changeShots()};
+  if(val!==2)b.style.borderColor=d.people[view.ids[speakerIndex(val)]].color;
+  b.onclick=()=>{
+   follow=true;
+   shots[i]=val===2&&shots[i][2]?[frame,2,shots[i][2]]:[frame,val];
+   if(shotIndex()!==i)pausePlayer(frame/d.fps);
+   changeShots()
+  };
   pills.append(b)
  }
+ const add=document.createElement('button');add.className='add-speaker';add.textContent=tr('addSpeaker');
+ add.onclick=()=>{
+  const k=addSeat(view,.5,.28);
+  shots[i]=[frame,speakerMode(k)];follow=true;
+  pausePlayer(frame/d.fps);changeShots()
+ };
+ pills.append(add);
  box.append(pills);
+ if(side===2)pairControls(box,view,shots[i]);
+ if(side>=0&&side!==2){
+  const k=speakerIndex(side);
+  const row=document.createElement('label');row.className='split-zoom-row';
+  const slider=document.createElement('input'),value=document.createElement('output');
+  slider.type='range';slider.min=0;slider.max=1000;slider.step=1;
+  slider.value=Math.round(modeForSide(side,frame).center*1000);
+  const show=()=>value.textContent=(slider.value/10).toFixed(1)+'%';
+  show();
+  slider.oninput=()=>{
+   view.centers[k]=Number(slider.value)/1000;
+   follow=true;$('#follow').checked=true;
+   if(shotIndex()!==i)pausePlayer(frame/d.fps);
+   show();redraw();scheduleSave()
+  };
+  slider.onchange=()=>save();
+  row.append(tr('position'),slider,value);
+  const hint=document.createElement('p');hint.textContent=tr('positionHint');
+  box.append(row,hint)
+ }
 
  if(i>0){
   const nudge=document.createElement('div');nudge.className='cut-nudge';
@@ -1075,11 +1444,12 @@ function renderShots(){
  $('#follow').checked=follow;
  $('#follow').disabled=fullSplit;
  $('#fullSplitBtn').setAttribute('aria-pressed',fullSplit);
+ $('#fullSplitBtn').disabled=!fullSplit&&!d.views.some(v=>available(v).length>=2);
  $('#split').disabled=fullSplit;
  $('#removeShotBtn').disabled=fullSplit||shots.length<2;
  $('#reset').disabled=fullSplit;
  updateSplitZoomUI();
- $('#confidence').textContent=tr(d.coverage?.length?'confCoverage':d.reliable?'confReliable':'confUnreliable');
+ $('#confidence').textContent=tr(d.views?.some(l=>l.centers.length>2)?'groupHint':d.coverage?.length?'confCoverage':d.reliable?'confReliable':'confUnreliable');
  $('#tlTrack').style.width=(tlZoom*100)+'%';
  const dur=clipDur();
  renderRuler(true);
@@ -1093,25 +1463,31 @@ function renderShots(){
  }
  // Shot blocks & draggable crossover handles
  const lane=$('#tlShots');lane.replaceChildren();
- const labels=[tr('left'),tr('right'),tr('splitShort')];
+
  if(fullSplit){
   const clip=document.createElement('div');
   clip.className='tl-clip side-2 selected active';
   clip.style.left='0%';clip.style.width='100%';
-  const name=document.createElement('strong');name.textContent=tr('fullSplitInfo');
+  const name=document.createElement('strong');
+  name.textContent=d.views.map(v=>available(v).length>=2?splitLabel(v,v.pair):modeLabel(0,v.frame)).join(' → ');
   const durEl=document.createElement('small');durEl.textContent=dur.toFixed(1)+'s';
   clip.append(name,durEl);
   lane.append(clip);
   renderInspector();updatePlayheadUI();
   return
  }
- shots.forEach(([frame,side],i)=>{
+ shots.forEach(([frame,side,pair],i)=>{
   const end=shots[i+1]?.[0]??d.frames;
   const clip=document.createElement('div');
-  clip.className='tl-clip side-'+side;
+  const view=layoutAt(frame),shown=chosenSide(side,view);
+  clip.className='tl-clip side-'+shown+(shown>2?' extra':'');
+  if(shown>=0&&shown!==2){
+   const color=d.people[view.ids[speakerIndex(shown)]].color;
+   clip.style.backgroundColor=color+'38';clip.style.borderColor=color
+  }
   clip.style.left=(frame/d.frames)*100+'%';
   clip.style.width=((end-frame)/d.frames)*100+'%';
-  const name=document.createElement('strong');name.textContent=labels[side]||labels[0];
+  const name=document.createElement('strong');name.textContent=modeLabel(side,frame,pair);
   const durEl=document.createElement('small');durEl.textContent=((end-frame)/d.fps).toFixed(1)+'s';
   clip.append(name,durEl);
   clip.onclick=()=>{
@@ -1214,7 +1590,7 @@ $('#splitZoom').onchange=()=>{
  save()
 };
 function highlight(){updatePlayheadUI()}
-function changeShots(){renderShots();redraw();save()}
+function changeShots(){shownView=null;renderShots();redraw();save()}
 $('#follow').onchange=e=>{follow=e.target.checked;changeShots()};
 $('#fullSplitBtn').onclick=()=>{
  if(!d)return;
@@ -1222,7 +1598,9 @@ $('#fullSplitBtn').onclick=()=>{
  if(fullSplit)follow=true;
  changeShots()
 };
-$('#reset').onclick=()=>{fullSplit=false;shots=autoShotsFor(d);selectedShot=0;follow=true;changeShots()};
+$('#reset').onclick=()=>{fullSplit=false;
+ d.views.forEach((v,i)=>{v.frame=d.layouts?.[i]?.frame??v.frame});
+ shots=autoShotsFor(d);selectedShot=0;follow=true;transcript();changeShots()};
 $('#removeShotBtn').onclick=()=>removeShot(selectedShot);
 $('#split').onclick=()=>{
  if(fullSplit)return;
@@ -1235,6 +1613,7 @@ let lastScreenSig=null,lastFootageSig=null;
 function redraw(force=false){
  if(!d)return;
  const film=$('#footage');
+ if(!$('#people').hidden&&d.people)drawPeople(playing?Math.floor((pictureTime??playhead)*d.fps+1e-6):currentFrame());
  if(activeV.readyState>=2&&activeV.videoWidth&&!activeV.seeking&&
     (!playing||pictureId===null||pictureTime!==null)){
   const time=pictureTime??activeV.currentTime;
@@ -1253,8 +1632,13 @@ function redraw(force=false){
     const halfW=activeV.videoWidth/2;
     const srcW=Math.min(halfW,srcH*(d.w/(d.h/2)));
     const halfH=Math.round(film.height/2);
-    const leftTop=Math.max(0,Math.min(halfW-srcW,mode.top*activeV.videoWidth-srcW/2));
-    const leftBot=Math.max(halfW,Math.min(activeV.videoWidth-srcW,mode.bottom*activeV.videoWidth-srcW/2));
+    const separate=(mode.top<.5)!==(mode.bottom<.5);
+    function panelX(center){
+     const start=separate&&center>=.5?halfW:0;
+     const end=separate&&center<.5?halfW:activeV.videoWidth;
+     return Math.max(start,Math.min(end-srcW,center*activeV.videoWidth-srcW/2))
+    }
+    const leftTop=panelX(mode.top),leftBot=panelX(mode.bottom);
     ctx.drawImage(activeV,leftTop,srcYTop,srcW,srcH,0,0,film.width,halfH);
     ctx.drawImage(activeV,leftBot,srcYBot,srcW,srcH,0,halfH,film.width,film.height-halfH)
    }else{
@@ -1347,15 +1731,19 @@ function gallery(){
  });list.scrollTop=scroll;
  syncGalleryAnimation()
 }
-function tab(edit,focus=false,delivery=false){
+function tab(edit,focus=false,delivery=false,people=false){
+ $('#people').hidden=!people;$('#peopleTab').setAttribute('aria-pressed',people);
+ placing=null;shownView=null;
+ if(people)drawPeople(currentFrame());
  $('#delivery').hidden=!delivery;$('#exportTab').setAttribute('aria-pressed',delivery);exportState();
- $('#framing').hidden=!focus;$('.options').hidden=focus||delivery;$('#focus').setAttribute('aria-pressed',focus);highlight();
- for(let id of ['#filters','#gallery'])$(id).hidden=edit||focus||delivery;
+ $('#framing').hidden=!focus;$('.options').hidden=focus||delivery||people;$('#focus').setAttribute('aria-pressed',focus);highlight();
+ for(let id of ['#filters','#gallery'])$(id).hidden=edit||focus||delivery||people;
  $('#lines').hidden=$('#hint').hidden=!edit;
- $('#looks').setAttribute('aria-pressed',!edit&&!focus&&!delivery);$('#edit').setAttribute('aria-pressed',edit);
+ $('#looks').setAttribute('aria-pressed',!edit&&!focus&&!delivery&&!people);$('#edit').setAttribute('aria-pressed',edit);
  syncGalleryAnimation()
 }
-$('#focus').onclick=()=>tab(false,true);$('#looks').onclick=()=>tab(false);$('#edit').onclick=()=>tab(true);
+$('#peopleTab').onclick=()=>tab(false,false,false,true);
+$('#focus').onclick=()=>tab(false,true);$('#looks').onclick=()=>{gallery();tab(false)};$('#edit').onclick=()=>tab(true);
 function transcript(){
  $('#lines').replaceChildren();
  groups.forEach((g,i)=>{
@@ -1363,10 +1751,11 @@ function transcript(){
   b.textContent='▶ '+fmt(g.start);b.onclick=()=>{playFrom(g.start+.01)};
   input.value=g.text;input.setAttribute('aria-label',tr('captionAria',{n:i+1}));input.maxLength=90;
   input.onfocus=()=>{pausePlayer(g.start+.06)};
-  input.oninput=()=>{g.text=input.value;redraw();scheduleSave()};div.append(b,input);$('#lines').append(div)
+  input.oninput=()=>{g.text=input.value;redraw();scheduleSave()};
+  div.append(b,input);$('#lines').append(div)
  })
 }
-function edits(){return {v:3,platform:$('#platform').value,fitCaptions:$('#fitCaptions').checked,groups,index,shots,follow,fullSplit,splitZoom,captions:$('#captions').checked,size:$('#size').value,pos:$('#pos').value,color:$('#color').value}}
+function edits(){return {v:5,platform:$('#platform').value,fitCaptions:$('#fitCaptions').checked,people:d.people,layouts:d.views,groups,index,shots,follow,fullSplit,splitZoom,captions:$('#captions').checked,size:$('#size').value,pos:$('#pos').value,color:$('#color').value}}
 function scheduleSave(){
  if(!d)return;
  dirty=true;exportState();
@@ -1436,6 +1825,7 @@ async function load(action="load",uid=null){
   $('#intro').hidden=true;$('nav').hidden=false;$('#dockSplitter').hidden=false;$('#timelineDock').hidden=false;
   fullSplit=!!d.saved?.fullSplit;
   splitZoom=Math.max(0.55,Math.min(1.15,Number(d.saved?.splitZoom??config.splitZoom??0.68)||0.68));
+  d.views=restoreLayouts(d);initPeople(d);shownView=null;placing=null;
   shots=restoredShots(d);
   follow=fullSplit?true:(d.saved?.follow??(d.marked&&d.reliable));
   selectedShot=0;
@@ -1459,8 +1849,9 @@ async function load(action="load",uid=null){
   activeV.onloadedmetadata=()=>{if(d)seekVideo(playhead)};
   activeV.src=uri;
   $('#clock').textContent=fmt(playhead)+' / '+fmt(dur);
-  gallery();transcript();renderShots();tab(false,d.marked||follow);redraw();statusKey(d.marked?'readyMarked':'readyReel')
- }catch(e){d=null;$('#guideBar').hidden=true;renderGuides();lastScreenSig=null;lastFootageSig=null;activeV.removeAttribute('src');activeV.load();for(const el of [screenCanvas,$('#footage')])el.getContext('2d').clearRect(0,0,el.width,el.height);$('#title').textContent='';$('#intro').hidden=false;$('#dockSplitter').hidden=true;$('#timelineDock').hidden=true;for(let id of ['nav','#delivery','#filters','#gallery','#lines','#hint','#framing','.options'])$(id).hidden=true;status(String(e),true)}finally{lock(false);$('main').inert=!d;$('#timelineDock').inert=!d}
+  transcript();renderShots();tab(false,false,false,true);redraw();
+  statusKey(d.marked?'readyMarked':'readyReel')
+ }catch(e){d=null;$('#guideBar').hidden=true;renderGuides();lastScreenSig=null;lastFootageSig=null;activeV.removeAttribute('src');activeV.load();for(const el of [screenCanvas,$('#footage')])el.getContext('2d').clearRect(0,0,el.width,el.height);$('#title').textContent='';$('#intro').hidden=false;$('#dockSplitter').hidden=true;$('#timelineDock').hidden=true;for(let id of ['nav','#people','#delivery','#filters','#gallery','#lines','#hint','#framing','.options'])$(id).hidden=true;status(String(e),true)}finally{lock(false);$('main').inert=!d;$('#timelineDock').inert=!d}
 }
 $('#reload').onclick=()=>load();$('#marks').onclick=()=>load('marks');
 $('#play').onclick=()=>{

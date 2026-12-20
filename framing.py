@@ -1,4 +1,4 @@
-"""Frame a two-person, fixed wide shot from Apple Vision lip landmarks and local audio features."""
+"""Frame seated speakers from Apple Vision lip landmarks and local audio features."""
 from itertools import groupby
 from pathlib import Path
 from statistics import median, pstdev
@@ -43,14 +43,106 @@ def _boundary_times(words):
             out.append(b[0])
     return out
 
-def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
-    # Use robust seat centers rather than chasing small head movements.
-    seats = [[max((f for f in row if (f[0] >= .5) == side), key=lambda f: f[3], default=None)
-              for row in rows] for side in (0, 1)]
+def _layouts(rows, rate):
+    """Find sustained seating changes, ignoring brief extra faces and missed landmarks."""
+    window = max(4, round(rate))
+    layouts = []
+    for i, row in enumerate(rows):
+        count = len(row)
+        if count < 2 or (layouts and count == len(layouts[-1][1])):
+            continue
+        if layouts and i - layouts[-1][0] < window:
+            continue
+        positions = sorted(f[0] for f in row)
+        matches = []
+        for sample in rows[i:i+window]:
+            if len(sample) != count:
+                continue
+            xs = sorted(f[0] for f in sample)
+            if all(abs(a-b) < .09 for a,b in zip(xs, positions)):
+                matches.append(xs)
+        if len(matches) < .6 * window:
+            continue
+        centers = [median(col) for col in zip(*matches)]
+        # A subset of the previous seats usually means someone turned away.
+        if layouts and count < len(layouts[-1][1]) and all(
+                min(abs(x-y) for y in layouts[-1][1]) < .09 for x in centers):
+            continue
+        layouts.append((i if layouts else 0, centers))
+    return layouts
+
+
+def _group_plan(rows, frames, fps, words, rate, audio, layouts):
+    plans, shots, splits = [], [], []
+    for j, (start, centers) in enumerate(layouts):
+        stop = layouts[j+1][0] if j+1 < len(layouts) else len(rows)
+        first = round(start * fps / rate)
+        end = min(frames, round(stop * fps / rate)) if stop < len(rows) else frames
+        if first >= end:
+            continue
+        offset = start / rate
+        local_words = [[a-offset,b-offset,t] for a,b,t,*_ in words
+                       if b >= offset and a < stop/rate]
+        plan = detect(rows[start:stop], end-first, fps, local_words, rate,
+                      audio[start:stop] if audio else None, _positions=centers)
+        plans.append(dict(frame=first, centers=plan['centers'], faceY=plan['faceY']))
+        for dest, key in ((shots,'shots'), (splits,'splitShots')):
+            dest.extend([first+f,s] for f,s in plan[key] if first+f < end)
+    widest = max(plans, key=lambda p: len(p['centers']))
+    return dict(centers=widest['centers'], faceY=widest['faceY'], layouts=plans,
+                reliable=True, shots=shots, splitShots=splits, coverage=[])
+
+
+def _group_shots(seats, vis, frames, fps, rate, speech):
+    """Follow sustained lip motion. A missing face cannot win a new cut."""
+    n = len(speech)
+    radius = max(1, round(.25 * rate))
+    hold = max(2, round(.45 * rate))
+    shots = []
+    current = candidate = None
+    since = 0
+    for i in range(n):
+        visible = [s for s,seat in enumerate(seats) if seat[i]]
+        if not visible:
+            candidate = None
+            continue
+        scores = {s: sum(vis[s][max(0,i-radius):i+radius+1]) for s in visible}
+        best = max(scores, key=scores.get)
+        if current in visible and (not speech[i] or scores[best] <= 1.3*scores[current]+.001):
+            best = current
+        if candidate != best:
+            candidate, since = best, i
+        if best == current or i-since+1 < hold:
+            continue
+        frame = round(since * fps / rate)
+        if shots and (frame >= frames or frame-shots[-1][0] < .65*fps):
+            continue
+        current = best
+        # The editor reserves mode 2 for the legacy stacked shot.
+        shots.append([frame if shots else 0, best if best < 2 else best+1])
+    return shots or [[0,0]]
+
+
+def detect(rows, frames, fps, words, sample_rate=10.0, audio=None, *, _positions=None):
+    legacy = _positions is None
+    if legacy:
+        layouts = _layouts(rows, sample_rate)
+        if any(len(xs) > 2 for _,xs in layouts):
+            return _group_plan(rows, frames, fps, words, sample_rate, audio, layouts)
+        _positions = [.32, .68]
+    seats = [[] for _ in _positions]
+    for row in rows:
+        assigned = [None] * len(seats)
+        for face in sorted(row, key=lambda f:f[3]):
+            k = int(face[0] >= .5) if legacy else min(range(len(seats)), key=lambda j: abs(face[0]-_positions[j]))
+            if len(seats) == 2 or abs(face[0]-_positions[k]) < .12:
+                assigned[k] = face
+        for seat,face in zip(seats,assigned):
+            seat.append(face)
     visible = [[f[0] for f in seat if f] for seat in seats]
     visible_y = [[f[5] for f in seat if f and len(f) > 5] for seat in seats]
     reliable = all(len(xs) >= max(4, len(rows) * .15) for xs in visible)
-    centers = [round(median(xs), 4) if xs else fallback for xs, fallback in zip(visible, (.32, .68))]
+    centers = [round(median(xs), 4) if xs else fallback for xs, fallback in zip(visible, _positions)]
     face_y = [round(median(ys), 4) if ys else 0.28 for ys in visible_y]
 
     n = len(rows)
@@ -74,13 +166,13 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
     # Short ~0.45s window for snappy lip velocity + variance without smearing short turns.
     half = max(2, round(sample_rate * 0.22))
     corr_half = max(3, round(sample_rate * 0.38))
-    vis = [[0.0] * n, [0.0] * n]
+    vis = [[0.0] * n for _ in seats]
 
     for i in range(n):
         lo = max(0, i - half)
         hi = min(n, i + half + 1)
         win_len = hi - lo
-        for s in (0, 1):
+        for s in range(len(seats)):
             win = m[s][lo:hi]
             seen = [x for x in win if x is not None]
             if len(seen) < 2:
@@ -101,6 +193,25 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
                     if c > 0:
                         val *= (1.0 + 0.40 * c)
             vis[s][i] = val
+
+    # Compute speech activity once in O(N + W) via two-pointer sweep over sorted words.
+    sorted_words = sorted(words, key=lambda w: w[0]) if words else []
+    in_speech_mask = [True] * n
+    if sorted_words:
+        in_speech_mask = [False] * n
+        wi = 0
+        nw = len(sorted_words)
+        for i in range(n):
+            t = i / sample_rate
+            while wi < nw and sorted_words[wi][1] + 0.18 < t:
+                wi += 1
+            if wi < nw and sorted_words[wi][0] - 0.18 <= t <= sorted_words[wi][1] + 0.18:
+                in_speech_mask[i] = True
+
+    if len(seats) > 2:
+        shots = _group_shots(seats, vis, frames, fps, sample_rate, in_speech_mask)
+        return dict(centers=centers, faceY=face_y, reliable=reliable,
+                    shots=shots, splitShots=shots, coverage=[])
 
     # Joint soft scale (no flat ceiling that collapses active speakers together).
     nz = sorted(x for x in vis[0] + vis[1] if x > 0)
@@ -138,20 +249,6 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None):
                 rad = max(1, round(sample_rate * 0.13))
                 ascore = [sum(raw_a[max(0, i - rad):min(n, i + rad + 1)]) /
                           max(1, min(n, i + rad + 1) - max(0, i - rad)) for i in range(n)]
-
-    # Compute speech activity once in O(N + W) via two-pointer sweep over sorted words.
-    sorted_words = sorted(words, key=lambda w: w[0]) if words else []
-    in_speech_mask = [True] * n
-    if sorted_words:
-        in_speech_mask = [False] * n
-        wi = 0
-        nw = len(sorted_words)
-        for i in range(n):
-            t = i / sample_rate
-            while wi < nw and sorted_words[wi][1] + 0.18 < t:
-                wi += 1
-            if wi < nw and sorted_words[wi][0] - 0.18 <= t <= sorted_words[wi][1] + 0.18:
-                in_speech_mask[i] = True
 
     # Fuse visual + audio scores per tick.
     base_aud_w = min(0.42, 0.30 * aud_sep) if aud_sep >= 0.45 else 0.0
@@ -366,6 +463,8 @@ def panel_changes(video):
 
 def align_panel_cuts(plan, video, frames, fps):
     """Avoid showing a held camera or two successive cuts a few frames apart."""
+    if plan.get('layouts'):
+        return
     if len(plan['shots']) < 2 and len(plan['splitShots']) < 2:
         return
     try:

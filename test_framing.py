@@ -28,6 +28,28 @@ class FramingTests(unittest.TestCase):
                     align_panel_cuts(plan, 'preview', 90, 30)
                 self.assertEqual(plan['splitShots'], [[0,1],[30,2]])
 
+    def test_wider_view_and_late_speakers(self):
+        rows = []
+        for xs, active in [([.35,.63],1), ([.17,.41,.84],2),
+                           ([.17,.41,.84],1), ([.1,.33,.57,.84],3)]:
+            for i in range(30):
+                rows.append([[x,.06 if j==active and i%2 else .02,.12,.08]
+                             for j,x in enumerate(xs)])
+        plan = detect(rows,360,30,[])
+        self.assertEqual([(v['frame'],v['centers']) for v in plan['layouts']],
+                         [(0,[.35,.63]),(90,[.17,.41,.84]),(270,[.1,.33,.57,.84])])
+        self.assertEqual([s for _,s in plan['shots']], [1,3,1,4])
+        self.assertEqual(plan['shots'],plan['splitShots'])
+        with mock.patch('framing.panel_changes') as changes:
+            align_panel_cuts(plan,'preview',360,30)
+            changes.assert_not_called()
+
+    def test_transient_third_face_does_not_change_layout(self):
+        rows = samples([0]*60)
+        for row in rows[20:24]:
+            row.append([.5,.1,.2,.08])
+        self.assertNotIn('layouts',detect(rows,180,30,[]))
+
     def test_change_near_sentence(self):
         plan=detect(samples([1]*60+[0]*80),336,24,[[0,5,'Okay.'],[5.2,14,'Yes']])
         self.assertEqual(plan['shots'],[[0,1],[125,0]])

@@ -47,7 +47,24 @@ async function verifyEditor(check, wait, report) {
     $('.mode-pills .m-'+side).click();
     checkShot(check,mode);
   }
+  $('.add-speaker').click();
+  field('#shotInspector input[type=range]','700');
+  await jump(.5,'right');
+  check(shots[0][1]===3 && cuts()[0][1]===.7,'added third speaker crop');
+  $('.add-speaker').click();
+  field('#shotInspector input[type=range]','300');
+  await jump(.5,'left');
+  check(shots[0][1]===4 && cuts()[0][1]===.3,'added fourth speaker crop');
   $('#reset').click();
+  check(layoutAt(0).centers.length===4,'reset discarded people');
+  $('#peopleTab').click();
+  for(let id of [3,2]){
+    $('#personName'+id).closest('.person').querySelector('.exclude').click();
+    $('.confirmRemove')?.click();
+  }
+  check(available(layoutAt(0)).length===2,'exclude manual speakers');
+  $('#focus').click();
+  await jump(1,'left');
   $('#fullSplitBtn').click();
   check($('#split').disabled && cuts().length===1 && cuts()[0][1]==='split','full split');
   field('#splitZoom','0.55');
@@ -121,6 +138,8 @@ async function verifyEditor(check, wait, report) {
   check(!playing && shots.length===3,'shortcuts while editing');
   field('#lines input','Green sky.');
   input.blur();
+  $('#peopleTab').click();
+  field('#personName1','Guest');
   await wait(500); // allow the 250 ms autosave to run before terminating this host
   check(!saveTimer && !$('#status').classList.contains('error'),'autosave');
 }
@@ -204,6 +223,7 @@ function verifyStyles(check) {
 async function verifyRestored(check, wait, report) {
   check($('#fitCaptions').checked && $('#platform').value==='reels','draft caption fit');
   $('#showGuides').click(); // Export with the guide visible. Blank frames must stay transparent.
+  check(d.people[1].name==='Guest' && !d.people[2].active && !d.people[3].active,'restored people');
   check(d.pending && groups[0].text==='Green sky.' && $('#lines input').value==='Green sky.','draft transcript');
   check(JSON.stringify(shots)==='[[0,0],[54,1],[120,2]]' && follow && !fullSplit,'draft shots');
   check(splitZoom===.99 && index===0 && $('#size').value==='.1' && $('#pos').value==='.42'
@@ -224,4 +244,71 @@ async function verifyRestored(check, wait, report) {
   check(!busy && d.name==='Verified reel','apply: '+$('#status').textContent);
   check($('#loadingOverlay').hidden && $('#loadingProgress').hidden,'apply cleanup');
   await report('log','PASS render cancellation, retry, Create Reel and Swift overlay encoding');
+}
+
+async function verifyGroup(check, wait, restored) {
+  const film=$('#footage'),ctx=film.getContext('2d');
+  async function sample(frame,channel) {
+    seekTo(frame/30);
+    for(let i=0;i<100 && activeV.seeking;i++) await wait(10);
+    check(!activeV.seeking,'group seek timed out');
+    const rgb=ctx.getImageData(film.width/2,film.height/2,1,1).data;
+    check(rgb[channel]>200 && rgb[(channel+1)%3]<50 && rgb[(channel+2)%3]<50,
+          'group crop at frame '+frame+' got '+rgb);
+  }
+  $('#focus').click();
+  check($('#peopleTab')===document.querySelector('nav button'),'people first');
+  check(follow && shots.length===3,'group auto shots');
+  await sample(59,1);
+  await sample(60,1);
+  await sample(150,2);
+  const plan=cuts();
+  check(plan.length===3 && plan[0][1]===.65 && plan[1][0]===60 && plan[1][1]===.4 &&
+        Math.abs(plan[2][0]-120)<=6 && plan[2][1]===(restored?.83:.85),'group export '+JSON.stringify(plan));
+  const blocks=document.querySelectorAll('#tlShots .tl-clip');
+  blocks[0].click();
+  check(!$('.mode-pills .extra'),'guest appeared before camera change');
+  blocks[2].click();
+  check($('.mode-pills .extra')?.getAttribute('aria-pressed')==='true','guest selection');
+  if(!restored){
+    field('#shotInspector input[type=range]','830');
+    $('#peopleTab').click();
+    const originalSeats=[...layoutAt(150).ids];
+    function swap(){
+      $('.placePerson').click();
+      document.querySelectorAll('#pins .pin')[1].click()
+    }
+    swap();
+    check(layoutAt(150).ids[1]===0 && layoutAt(0).ids[1]===1,'view-local identity swap');
+    swap();
+    check(String(layoutAt(150).ids)===String(originalSeats),'reverse identity swap');
+    $('#newPerson').click();
+    const rect=$('#wide').getBoundingClientRect();
+    $('#wide').dispatchEvent(new MouseEvent('click',{clientX:rect.left+.6*rect.width,clientY:rect.top+.3*rect.height}));
+    check(d.people.length===4 && Math.abs(layoutAt(150).centers[3]-.6)<.01 && layoutAt(0).ids.length===2,'click to place new person');
+    $('#personName3').closest('.person').querySelector('.exclude').click();
+    field('#personName2','Invitada');
+    $('#personName2').closest('.person').querySelector('.exclude').click();
+    $('.confirmRemove').click();
+    check(cuts().every(c=>c[1]!==.83),'guest excluded');
+    $('#reset').click();
+    check(cuts().every(c=>c[1]!==.83),'auto reset revived guest');
+    $('.restore').click();
+    check(cuts()[2][1]===.83,'restored guest position');
+    $('#focus').click();
+    document.querySelectorAll('#tlShots .tl-clip')[2].click();
+    $('.mode-pills .m-2').click();
+    check($('.mode-pills .m-2').textContent==='⬓ P1 / Invitada','default split label');
+    field('.pairRow select','1');
+    check(cuts()[2][2]===.4 && cuts()[2][3]===.83,'choose middle and right');
+    check($('.mode-pills .m-2').textContent==='⬓ P2 / Invitada','updated split pill label');
+    check(document.querySelectorAll('#tlShots .tl-clip')[2].querySelector('strong').textContent==='P2 / Invitada','updated timeline split label');
+    $('.pairRow .swapPair').click();
+    check(cuts()[2][2]===.83 && cuts()[2][3]===.4,'swap stack via swap button');
+    check($('.mode-pills .m-2').textContent==='⬓ Invitada / P2','swapped split label');
+    $('.mode-pills .extra').click();
+    check(await save(),'group draft save');
+  }
+  check(d.people[2].name==='Invitada','guest name persisted');
+  check(cuts()[2][1]===.83 && cuts()[0][1]===.65,'guest position persisted independently');
 }

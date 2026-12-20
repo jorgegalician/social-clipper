@@ -312,7 +312,7 @@ def crop(clip,center,width,h=None,sw=None,sh=None):
     require(clip.SetProperty('Scaling',r.SCALE_FILL) and clip.SetProperty('Pan',(0.5-eff_center)*width),
             'Resolve could not set the shot position.')
 
-def crop_split(clip,center,w,h,sw,sh,is_top,zoom=0.68,face_y=0.28):
+def crop_split(clip,center,w,h,sw,sh,is_top,zoom=0.68,face_y=0.28,other_center=None):
     zoom=max(minimum_split_zoom(w,h,sw,sh),min(1.25,float(zoom)))
     rend_h=h*zoom
     half_h=rend_h/2.0
@@ -321,8 +321,11 @@ def crop_split(clip,center,w,h,sw,sh,is_top,zoom=0.68,face_y=0.28):
     top_margin=src_top*rend_h
     scale_factor=(sw/sh)/(w/h)
     radius=0.5/(scale_factor*zoom)
-    start=0.0 if is_top else 0.5
-    eff_center=max(start+radius,min(start+0.5-radius,center))
+    # Opposite halves retain seam protection even when the stack is reversed.
+    separate=other_center is None or (center<.5)!=(other_center<.5)
+    start=.5 if separate and center>=.5 else 0.
+    end=.5 if separate and center<.5 else 1.
+    eff_center=max(start+radius,min(end-radius,center))
     if is_top:
         tilt=(h/2.0+top_margin)-half_h
         cb=max(0.0,(half_h-tilt)/(zoom*scale_factor))
@@ -400,9 +403,9 @@ def apply(d):
                     sz=s[4] if len(s)>=5 else 0.68
                     fy_top=s[5] if len(s)==7 else 0.28
                     fy_bot=s[6] if len(s)==7 else 0.28
-                    crop_split(item,s[3],cur['w'],cur['h'],sw,sh,False,sz,fy_bot)
+                    crop_split(item,s[3],cur['w'],cur['h'],sw,sh,False,sz,fy_bot,s[2])
                     top_item=place(new,source,record+start,cur['start']+start*ratio,end-start,ratio,n_top)
-                    crop_split(top_item,s[2],cur['w'],cur['h'],sw,sh,True,sz,fy_top)
+                    crop_split(top_item,s[2],cur['w'],cur['h'],sw,sh,True,sz,fy_top,s[3])
                 else:
                     crop(item,s[1],cur['w'],cur['h'],sw,sh)
             actual=sorted(new.GetItemListInTrack('video',n),key=lambda x:x.GetStart())

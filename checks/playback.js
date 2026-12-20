@@ -74,6 +74,11 @@
       await report('log','PASS exact paused frame pixels');
       return report('pass','');
     }
+    if (phase==='group' || phase==='group-restore') {
+      await verifyGroup(check,wait,phase==='group-restore');
+      await report('log','PASS '+phase+' camera change, guest pixels and cut positions');
+      return report('pass','');
+    }
     if (phase==='crop') {
       checkShot(check,'left');
       return report('pass','');
@@ -116,16 +121,22 @@
       const t = playhead, fps = frames/elapsed, paints = draws/elapsed;
       const levels = await report('meter','');
       await report('log', name+' t='+t.toFixed(2)+' startup='+Math.round(startup)+' ms fps='+fps.toFixed(1)+' draws/s='+paints.toFixed(1)
-        +' tone blocks (500/1000 Hz)='+levels.join('/'));
+        +' tone blocks (500/1000 Hz)='+levels[0]+'/'+levels[1]+' clicks='+levels[2]+' dropouts='+levels[3]+' distorted='+levels[4]);
       const expected = tone===null ? from : from+elapsed;
-      check(Math.abs(t-expected)<0.35, name+': wrong playhead');
+      const failures=[];
+      if(!(Math.abs(t-expected)<0.35))failures.push(name+': wrong playhead');
       if (tone===null) {
-        check(!playing && activeV.paused && Math.max(...levels)<5, name+': still playing');
+        check(!failures.length,failures.join(', '));
+        check(!playing && activeV.paused && Math.max(levels[0],levels[1])<5, name+': still playing');
         return;
       }
-      check(playing && !activeV.paused && Math.abs(t-activeV.currentTime)<0.12, name+': clock drift');
-      check(fps>=25 && paints>=25, name+': video stalled or choppy');
-      check(levels[tone]>=60 && levels[1-tone]<10, name+': missing or wrong audio');
+      if(!(playing && !activeV.paused && Math.abs(t-activeV.currentTime)<0.12))failures.push(name+': clock drift');
+      if(!(fps>=25 && paints>=25))failures.push(name+': video stalled or choppy');
+      if(!(levels[tone]>=60 && levels[1-tone]<10))failures.push(name+': missing or wrong audio');
+      if(levels[2]>0)failures.push(name+': audio pops/clicks ('+levels[2]+')');
+      if(levels[3]>0)failures.push(name+': audio dropouts ('+levels[3]+')');
+      if(levels[4]>1)failures.push(name+': audio distortion ('+levels[4]+' blocks)');
+      check(!failures.length,failures.join(', '));
     }
 
     await measure('start',0,0,toggle);
