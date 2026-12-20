@@ -158,9 +158,14 @@ class BridgeTests(unittest.TestCase):
 
     def test_valid_cut_rejects_booleans_and_bad_ranges(self):
         self.assertTrue(bridge.valid_cut([0, 0.31]))
+        self.assertTrue(bridge.valid_cut([0, 0.35, 1.8, 0.4]))
         self.assertTrue(bridge.valid_cut([12, 'split', 0.3, 0.7, 0.68, 0.25, 0.3]))
         self.assertFalse(bridge.valid_cut([True, 0.5]))
         self.assertFalse(bridge.valid_cut([0, False]))
+        self.assertFalse(bridge.valid_cut([0, 0.35, 0.9, 0.5]))
+        self.assertFalse(bridge.valid_cut([0, 0.35, 4.5, 0.5]))
+        self.assertFalse(bridge.valid_cut([0, 0.35, 1.5, 1.2]))
+        self.assertFalse(bridge.valid_cut([0, 0.35, True, 0.5]))
         self.assertFalse(bridge.valid_cut([0, 'split', 0.3, 0.7, True]))
         self.assertFalse(bridge.valid_cut([0, 1.2]))
 
@@ -172,6 +177,23 @@ class BridgeTests(unittest.TestCase):
         # For 16:9 in 9:16, half_w = 1 / (2 * 3.1604938...) ~= 0.1582
         expected_pan = (0.5 - (1.0 / (2.0 * ((1920.0 / 1080.0) / (1080.0 / 1920.0))))) * 1080
         self.assertAlmostEqual(clip.props['Pan'], expected_pan, places=3)
+        self.assertNotIn('ZoomX', clip.props)
+
+    def test_crop_applies_zoom_pan_and_tilt_with_edge_clamping(self):
+        fake_r = mock.Mock(SCALE_FILL=1)
+        with mock.patch.object(bridge, 'r', fake_r, create=True):
+            clip = FakeClip(0, 48)
+            bridge.crop(clip, 0.30, 1080, 1920, 1920.0, 1080.0, zoom=2.0, crop_y=0.35)
+            self.assertAlmostEqual(clip.props['ZoomX'], 2.0)
+            self.assertAlmostEqual(clip.props['ZoomY'], 2.0)
+            self.assertAlmostEqual(clip.props['Pan'], (0.5 - 0.30) * 1080 * 2.0, places=3)
+            self.assertAlmostEqual(clip.props['Tilt'], (0.35 - 0.5) * 1920 * 2.0, places=3)
+
+            clamped = FakeClip(0, 48)
+            bridge.crop(clamped, 0.01, 1080, 1920, 1920.0, 1080.0, zoom=2.0, crop_y=0.05)
+            half_w = 1.0 / (2.0 * ((1920.0 / 1080.0) / (1080.0 / 1920.0)) * 2.0)
+            self.assertAlmostEqual(clamped.props['Pan'], (0.5 - half_w) * 1080 * 2.0, places=3)
+            self.assertAlmostEqual(clamped.props['Tilt'], (0.25 - 0.5) * 1920 * 2.0, places=3)
 
     def test_split_can_reverse_or_use_two_people_on_one_side(self):
         with mock.patch.object(bridge,'r',mock.Mock(SCALE_FILL=1),create=True):
@@ -284,6 +306,36 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(new_tl.GetTrackName('video', 2), 'SC · Framing')
             self.assertEqual(new_tl.GetTrackName('video', 3), 'SC · Split Top')
             self.assertEqual(new_tl.GetTrackName('video', 4), 'Social Clipper')
+
+    def test_apply_applies_zoomed_single_cuts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            src_file = root / 'source.mov'
+            src_file.write_bytes(b'src')
+            media = FakeMediaItem(src_file, fps=24.0, res='1920x1080')
+            tl = FakeTimeline('orig', 'My Reel', fps='24', w=1080, h=1920, clips=[FakeClip(0, 48, 0, 48, media)])
+            proj = FakeProject([tl])
+            pool = FakePool(proj)
+            fake_r = mock.Mock(SCALE_FILL=1)
+
+            with mock.patch.object(bridge, 'ROOT', root), \
+                 mock.patch.object(bridge, 'r', fake_r, create=True), \
+                 mock.patch.object(bridge, 'p', proj, create=True), \
+                 mock.patch.object(bridge, 't', tl, create=True), \
+                 mock.patch.object(bridge, 'pool', pool, create=True):
+                cur = bridge.describe(marked=False)
+                cuts = [[0, 0.30, 1.6, 0.36], [24, 0.70]]
+                bridge.apply(dict(cur, style='Framing', cuts=cuts, edits={'v': 5}))
+
+            new_tl = proj.GetCurrentTimeline()
+            framing_clips = new_tl.GetItemListInTrack('video', 2)
+            self.assertEqual(len(framing_clips), 2)
+            self.assertAlmostEqual(framing_clips[0].props['ZoomX'], 1.6)
+            self.assertAlmostEqual(framing_clips[0].props['ZoomY'], 1.6)
+            self.assertAlmostEqual(framing_clips[0].props['Pan'], (0.5 - 0.30) * 1080 * 1.6, places=3)
+            self.assertAlmostEqual(framing_clips[0].props['Tilt'], (0.36 - 0.5) * 1920 * 1.6, places=3)
+            self.assertNotIn('ZoomX', framing_clips[1].props)
+            self.assertAlmostEqual(framing_clips[1].props['Pan'], (0.5 - 0.70) * 1080, places=3)
 
     @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(), 'requires FFmpeg')
     def test_preview_softens_both_audio_edges(self):

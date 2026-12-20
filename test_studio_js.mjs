@@ -132,6 +132,7 @@ vm.runInNewContext(runnable + `
   sanitizeShots,
   applyCoverage,
   autoShotsFor, restoredShots, restoreFit, safeZone, restoreLayouts, initPeople, splitLabel, modeLabel, edits,
+  seatZoom, seatCropY, setSeatZoom, setSeatPosition, resetSeatFraming, isSeatReframed, clampedSeatBox,
   effectiveModeAt,
   cuts,
   captionFrameKey,
@@ -434,5 +435,57 @@ assert.equal(api.effectiveModeAt(60).top, 0.84);
 assert.equal(api.effectiveModeAt(60).bottom, 0.17);
 assert.equal(api.effectiveModeAt(90).top, 0.17);
 assert.equal(api.effectiveModeAt(90).bottom, 0.41);
+
+// Test M: per-person manual reframing applies to all shots of that person across the clip, persists, and resets
+const reframeClip = {
+  ...metaWithCov,
+  fps: 30,
+  frames: 180,
+  centers: [0.30, 0.70],
+  faceY: [0.26, 0.30],
+  layouts: [{ frame: 0, centers: [0.30, 0.70], faceY: [0.26, 0.30] }],
+  shots: [[0, 0], [60, 1], [120, 0]],
+  splitShots: [[0, 0], [60, 1], [120, 0]],
+  coverage: [],
+};
+reframeClip.views = api.restoreLayouts(reframeClip);
+api.initPeople(reframeClip);
+api.setState({ d: reframeClip, shots: reframeClip.shots, follow: true, fullSplit: false });
+assert.equal(api.isSeatReframed(reframeClip.views[0], 0), false);
+assert.deepEqual(plain(api.cuts()), [[0, 0.3], [60, 0.7], [120, 0.3]]);
+
+// Zooming in from 1.0x auto-anchors vertical framing toward faceY and clamps cleanly.
+api.setSeatZoom(reframeClip.views[0], 0, 1.8);
+assert.equal(api.seatZoom(reframeClip.views[0], 0), 1.8);
+assert.ok(api.seatCropY(reframeClip.views[0], 0) < 0.45 && api.seatCropY(reframeClip.views[0], 0) >= 0.5 / 1.8);
+api.setSeatPosition(reframeClip.views[0], 0, 0.24, 0.38);
+assert.equal(api.isSeatReframed(reframeClip.views[0], 0), true);
+assert.equal(api.isSeatReframed(reframeClip.views[0], 1), false);
+// Both shot 0 (frame 0) and shot 2 (frame 120) reflect person 0's reframing; shot 1 keeps person 1 unzoomed.
+assert.deepEqual(plain(api.cuts()), [[0, 0.24, 1.8, 0.38], [60, 0.7], [120, 0.24, 1.8, 0.38]]);
+
+// Follow=false on a marked clip still exports the reframed single shot.
+api.setState({ follow: false });
+assert.deepEqual(plain(api.cuts()), [[0, 0.24, 1.8, 0.38]]);
+api.setState({ follow: true });
+
+// Draft save + reload preserves per-person zoom and vertical framing.
+const savedReframe = plain(api.edits());
+const reloadedReframe = { ...reframeClip, saved: savedReframe };
+reloadedReframe.views = api.restoreLayouts(reloadedReframe);
+api.initPeople(reloadedReframe);
+api.setState({ d: reloadedReframe, shots: api.restoredShots(reloadedReframe), follow: true, fullSplit: false });
+assert.equal(api.seatZoom(reloadedReframe.views[0], 0), 1.8);
+assert.equal(api.seatCropY(reloadedReframe.views[0], 0), 0.38);
+assert.deepEqual(plain(api.cuts()), [[0, 0.24, 1.8, 0.38], [60, 0.7], [120, 0.24, 1.8, 0.38]]);
+
+// Corrupt saved zooms/cropY are rejected safely back to initial layouts.
+const badZoomClip = { ...reframeClip, saved: { ...savedReframe, layouts: [{ ...savedReframe.layouts[0], zooms: [9.9, 1] }] } };
+assert.equal(api.seatZoom(api.restoreLayouts(badZoomClip)[0], 0), 1);
+
+// Resetting person 0 restores automatic framing while leaving shots intact.
+api.resetSeatFraming(reloadedReframe.views[0], 0);
+assert.equal(api.isSeatReframed(reloadedReframe.views[0], 0), false);
+assert.deepEqual(plain(api.cuts()), [[0, 0.3], [60, 0.7], [120, 0.3]]);
 
 console.log('studio.html JS logic tests OK');

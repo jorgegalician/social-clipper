@@ -30,8 +30,13 @@ function checkShot(check, expected) {
 
 async function verifyEditor(check, wait, report) {
   async function jump(t, mode) {
+    let seeked = false;
+    const onSeeked = () => { seeked = true; };
+    activeV.addEventListener('seeked', onSeeked, {once: true});
     seekTo(t);
-    for(let i=0;i<100 && activeV.seeking;i++) await wait(20);
+    const started = activeV.seeking;
+    for(let i=0;i<100 && (activeV.seeking || (started && !seeked));i++) await wait(20);
+    activeV.removeEventListener('seeked', onSeeked);
     check(!activeV.seeking && Math.abs(activeV.currentTime-t)<.04,'seek '+t);
     return checkShot(check,mode);
   }
@@ -63,6 +68,25 @@ async function verifyEditor(check, wait, report) {
     $('.confirmRemove')?.click();
   }
   check(available(layoutAt(0)).length===2,'exclude manual speakers');
+  // Test per-person manual reframing (crop overlay, live preview of reframed person, zoom/pan pixels, and reset).
+  await jump(.5,'left');
+  const baseLeft=checkShot(check,'left');
+  document.querySelectorAll('#peopleList .placePerson')[1].click();
+  check(!$('#cropOverlay').hidden && !$('#reframeBar').hidden && !$('#reframeBadge').hidden,'reframe overlay visible');
+  checkShot(check,'right'); // live preview switches to Person 2 while reframing them
+  $('.reframe-done').click();
+  check($('#cropOverlay').hidden && $('#reframeBar').hidden && $('#reframeBadge').hidden,'reframe overlay closed');
+  checkShot(check,'left');
+  document.querySelectorAll('#peopleList .placePerson')[0].click();
+  field('#reframeBar .reframe-zoom input','180');
+  field('#reframeBar .reframe-y input','380');
+  const zoomedLeft=checkShot(check,'left');
+  check(zoomedLeft[0]>baseLeft[0]*1.6,'manual person zoom widens crop '+baseLeft+' -> '+zoomedLeft);
+  check(cuts()[0].length===4 && cuts()[0][2]===1.8 && cuts()[0][3]===.38,'zoomed person cut '+JSON.stringify(cuts()[0]));
+  check(cuts()[1].length===2,'other person stays unzoomed '+JSON.stringify(cuts()[1]));
+  $('.reframe-reset').click();
+  check(cuts()[0].length===2 && cuts()[0][1]===.3,'reset person framing '+JSON.stringify(cuts()[0]));
+  $('.reframe-done').click();
   $('#focus').click();
   await jump(1,'left');
   $('#fullSplitBtn').click();
@@ -268,7 +292,8 @@ async function verifyGroup(check, wait, restored) {
   await sample(150,2);
   const plan=cuts();
   check(plan.length===3 && plan[0][1]===.65 && plan[1][0]===60 && plan[1][1]===.4 &&
-        Math.abs(plan[2][0]-120)<=6 && plan[2][1]===(restored?.83:.85),'group export '+JSON.stringify(plan));
+        Math.abs(plan[2][0]-120)<=6 && plan[2][1]===(restored?.83:.85) &&
+        (!restored || (plan[2][2]===1.5 && plan[2][3]===.4)),'group export '+JSON.stringify(plan));
   const blocks=document.querySelectorAll('#tlShots .tl-clip');
   blocks[0].click();
   check(!$('.mode-pills .extra'),'guest appeared before camera change');
@@ -311,8 +336,11 @@ async function verifyGroup(check, wait, restored) {
     check(cuts()[2][2]===.83 && cuts()[2][3]===.4,'swap stack via swap button');
     check($('.mode-pills .m-2').textContent==='⬓ Invitada / P2','swapped split label');
     $('.mode-pills .extra').click();
+    field('#shotInspector .insp-zoom','150');
+    field('#shotInspector .insp-y','400');
+    check(cuts()[2][2]===1.5 && cuts()[2][3]===.4,'inspector zoom and vertical reframing');
     check(await save(),'group draft save');
   }
   check(d.people[2].name==='Invitada','guest name persisted');
-  check(cuts()[2][1]===.83 && cuts()[0][1]===.65,'guest position persisted independently');
+  check(cuts()[2][1]===.83 && cuts()[2][2]===1.5 && cuts()[2][3]===.4 && cuts()[0][1]===.65,'guest framing persisted independently');
 }

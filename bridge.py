@@ -307,10 +307,21 @@ def clamp_center(center,w,h,sw,sh,zoom=1.0):
         return max(half_w,min(1.0-half_w,c))
     return max(0.0,min(1.0,c))
 
-def crop(clip,center,width,h=None,sw=None,sh=None):
-    eff_center=clamp_center(center,width,h,sw,sh,1.0)
-    require(clip.SetProperty('Scaling',r.SCALE_FILL) and clip.SetProperty('Pan',(0.5-eff_center)*width),
-            'Resolve could not set the shot position.')
+def clamp_crop_y(crop_y,zoom=1.0):
+    y=float(crop_y)
+    z=max(1.0,float(zoom))
+    half_h=min(0.5,0.5/z)
+    return max(half_h,min(1.0-half_h,y))
+
+def crop(clip,center,width,h=None,sw=None,sh=None,zoom=1.0,crop_y=0.5):
+    z=max(1.0,min(4.0,float(zoom)))
+    eff_center=clamp_center(center,width,h,sw,sh,z)
+    ok=clip.SetProperty('Scaling',r.SCALE_FILL) and clip.SetProperty('Pan',(0.5-eff_center)*width*z)
+    if z>1.0001:
+        eff_y=clamp_crop_y(crop_y,z)
+        tilt=(eff_y-0.5)*h*z if h else 0.0
+        ok=ok and clip.SetProperty('ZoomX',z) and clip.SetProperty('ZoomY',z) and clip.SetProperty('Tilt',tilt)
+    require(ok,'Resolve could not set the shot position.')
 
 def crop_split(clip,center,w,h,sw,sh,is_top,zoom=0.68,face_y=0.28,other_center=None):
     zoom=max(minimum_split_zoom(w,h,sw,sh),min(1.25,float(zoom)))
@@ -343,6 +354,8 @@ def _is_num(v):
 def valid_cut(s):
     if not isinstance(s,list) or len(s)<2 or not isinstance(s[0],int) or isinstance(s[0],bool):return False
     if len(s)==2 and _is_num(s[1]):return 0<=s[1]<=1
+    if len(s)==4 and all(_is_num(v) for v in s[1:]):
+        return 0<=s[1]<=1 and 1.0<=s[2]<=4.0 and 0<=s[3]<=1
     if len(s) in (4,5,7) and s[1]=='split' and all(_is_num(v) for v in s[2:]):
         if not (0<=s[2]<=1 and 0<=s[3]<=1):return False
         if len(s)>=5 and not (0.5<=s[4]<=1.3):return False
@@ -383,8 +396,12 @@ def apply(d):
                     and abs(parse_fps(new.GetSetting('timelineFrameRate'))-cur['fps'])<1e-3,'Check the new timeline settings.')
             record=new.GetStartFrame()
             base=place(new,source,record,cur['start'],cur['frames'],ratio)
-            first_c=shots[0][2] if shots and shots[0][1]=='split' else (shots[0][1] if shots else .5)
-            crop(base,first_c,cur['w'],cur['h'],sw,sh)
+            if shots and shots[0][1]=='split':
+                crop(base,shots[0][2],cur['w'],cur['h'],sw,sh)
+            elif shots and len(shots[0])==4:
+                crop(base,shots[0][1],cur['w'],cur['h'],sw,sh,shots[0][2],shots[0][3])
+            else:
+                crop(base,shots[0][1] if shots else .5,cur['w'],cur['h'],sw,sh)
             require(any(a.GetDuration()==cur['frames'] and a.GetStart()==record for i in range(1,new.GetTrackCount('audio')+1)
                         for a in new.GetItemListInTrack('audio',i)),'Check the audio in the new timeline.')
         else:
@@ -406,6 +423,8 @@ def apply(d):
                     crop_split(item,s[3],cur['w'],cur['h'],sw,sh,False,sz,fy_bot,s[2])
                     top_item=place(new,source,record+start,cur['start']+start*ratio,end-start,ratio,n_top)
                     crop_split(top_item,s[2],cur['w'],cur['h'],sw,sh,True,sz,fy_top,s[3])
+                elif len(s)==4:
+                    crop(item,s[1],cur['w'],cur['h'],sw,sh,s[2],s[3])
                 else:
                     crop(item,s[1],cur['w'],cur['h'],sw,sh)
             actual=sorted(new.GetItemListInTrack('video',n),key=lambda x:x.GetStart())
