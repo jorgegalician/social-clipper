@@ -281,6 +281,13 @@ assert.equal(video.loop, true);
 video.currentTime = 1.2;
 api.tick();
 assert.equal(documentStub.querySelector('#clock').textContent, '0:01 / 0:05');
+// Pause a frame boundary after the last tick. Resume from the actual
+// media position, without seeking back to the stale UI clock.
+video.currentTime = 1.234;
+api.pausePlayer();
+documentStub.querySelector('#play').onclick();
+await Promise.resolve();
+assert.equal(video.currentTime,1.234,'resume rewound to the last animation tick');
 await api.playFrom(3, 4);
 assert.equal(video.currentTime, 3);
 assert.equal(video.loop, false);

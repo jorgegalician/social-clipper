@@ -59,6 +59,10 @@ if [ "${1:-}" = --self-test ]; then
   expect_failure 'start: missing or wrong audio'
   sed 's/ctx.drawImage(activeV,/void (activeV,/' studio.html >"$tmp/studio.html"
   expect_failure 'start: video stalled or choppy'
+  sed 's/  await activeV.play()/  await new Promise(r=>setTimeout(r,700));await activeV.play()/' studio.html >"$tmp/studio.html"
+  expect_failure 'start: slow start'
+  sed 's/if(resumeAfterScrub){playFrom(playhead)}/if(resumeAfterScrub){seekVideo(playhead)}/' studio.html >"$tmp/studio.html"
+  expect_failure 'seek: slow start'
   sed 's/center:d.centers\[side===1?1:0\]/center:d.centers[side===1?0:1]/' studio.html >"$tmp/studio.html"
   expect_failure 'left crop row' crop
   expect_failure 'held speaker panel' early "$tmp/held"

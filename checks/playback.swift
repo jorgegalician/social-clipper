@@ -79,7 +79,12 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         window.orderFrontRegardless()
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         guard let display = content.displays.first else { fail("display unavailable") }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        // WebKit plays through a separate GPU process. Including just the host
+        // drops its audio. Exclude unrelated apps so they cannot mask the tones.
+        let others = content.applications.filter {
+            $0.processID != getpid() && !$0.bundleIdentifier.hasPrefix("com.apple.WebKit.")
+        }
+        let filter = SCContentFilter(display: display, excludingApplications: others, exceptingWindows: [])
         let settings = SCStreamConfiguration()
         settings.capturesAudio = true
         settings.channelCount = 1

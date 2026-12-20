@@ -719,6 +719,7 @@ function trackPicture(seq){
  })
 }
 function pausePlayer(atTime=null){
+ const wasPlaying=playing;
  playSeq++;
  stopTicks();
  playing=false;previewEnd=null;
@@ -726,6 +727,9 @@ function pausePlayer(atTime=null){
  if(atTime!==null&&d){
   playhead=Math.max(0,Math.min(clipDur(),atTime));
   scrubVideoTo(playhead)
+ }else if(wasPlaying&&d){
+  // A pause between animation ticks must not seek back on the next play.
+  playhead=Math.min(clipDur(),activeV.currentTime)
  }
  $('#play').textContent='▶';
  syncUI()
