@@ -262,7 +262,6 @@ video.play = async () => {
 };
 video.currentTime = 0;
 video.muted = true;
-api.setState({config: {loop: true}});
 await api.playFrom(0);
 assert.equal(video.paused, false);
 assert.equal(video.loop, true);
@@ -277,6 +276,10 @@ api.tick();
 assert.equal(video.paused, true);
 await api.playFrom(0);
 assert.equal(video.loop, true);
+// A stale loop:false from an older config.json must not disable looping.
+api.setState({config: {loop: false}});
+await api.playFrom(0);
+assert.equal(video.loop, true, 'Full preview must always loop');
 api.pausePlayer();
 
 // External media-key play/pause directly on <video> must sync JS playback state.

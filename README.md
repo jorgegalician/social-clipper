@@ -52,7 +52,7 @@ Use **Source** to open a timeline in Resolve and load it in Social Clipper. The 
 
 Automatic framing runs first and shows all shots on a horizontal timeline with a speech activity strip underneath. Drag any handle between two blocks to stretch one shot and shorten its neighbor without creating gaps. Click the ruler to scrub, click a shot to select it in the Shot Inspector (to switch between **Left**, **Right**, or **Split**, nudge its cut, or remove it), or double-click a shot (or press **X**) to split it. Use **Full split** to apply top/bottom split screen to the whole clip, and toggle **Suggest split screen when both speak** in Settings to include or disable automatic split-screen suggestions (saved in `config.json`; takes effect on next load or **Reset to auto**). With a fixed two-seat camera, auto framing favors the visible host if only one seat has a detectable face for at least 1.2 seconds; manual Left/Right/Split edits override the automatic suggestion. Check the preview when hosts turn away or leave the picture.
 
-Video preview loops by default. Toggle the loop button in the player bar (or in Settings) to stop looping. Language follows macOS by default and can be switched between System, Spanish, and English in Settings. Preferences are saved in `~/Movies/Social Clipper/config.json`.
+Video preview loops automatically. Language follows macOS by default and can be switched between System, Spanish, and English in Settings. Preferences are saved in `~/Movies/Social Clipper/config.json`.
 
 ## Export
 
