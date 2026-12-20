@@ -2,6 +2,10 @@
 
 Turn a marked section of a DaVinci Resolve interview into a vertical Reel. Review the suggested shots, edit the captions, then send the result back to Resolve on a new timeline.
 
+### Add captions to one continuous shot
+
+Choose **Framing → Single shot**. A 9:16 selfie fills a 9:16 Reel at 100%. For a wider source, drag the crop on the original image or pan the paused preview. Adjust **Zoom** to crop more tightly. **Reset framing** returns to the centered view at 100%. The same framing applies from start to finish. Use **Styles** and **Transcript** as usual. **Multiple shots** brings back your previous speaker choices and cuts. Both setups are saved with the clip.
+
 ### Choose the speaker
 
 Open **People** to review suggested participants. Click a name to rename it. Choose **+ Add speaker** and click a face in the original frame. The wide image stays still during playback for identification. Pause or scrub to update it. The vertical preview keeps playing.
@@ -115,6 +119,7 @@ The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts 
 | Group framing | Synthetic two-to-three-to-four seat changes, transient faces, canvas pixels immediately before and after the two-to-three camera change and on the guest, edited guest position and cut data after reopening in a new process, and manually added third and fourth crops | Check speaker choices on real footage. Live group exports are unverified. |
 | People | Leftmost tab, click to add, per-view identity swaps, per-person visual reframing (crop overlay, live preview, horizontal/vertical/zoom controls, reset and clip-wide application), rename, exclude, restore, reset, choose and swap split pairs with `Name / Name` or `P1 / P2` labels, new-process persistence | Automatic suggestions use seating order and lip motion. Review identity changes by hand. |
 | Shots | Pixels for left, right, split, full split, follow toggle, zoomed single-shot crops and frame before/after a cut. At minimum and default zoom, neither panel may show the opposite speaker’s color. White marker widths measure split and single-shot zoom. Resolve crop bounds and zoomed pan/tilt clamping are checked in unit tests. | Live check samples rendered shot colors; live Resolve zoomed single-shot export is unverified unless `--resolve` is run |
+| Single shot | Drag and zoom on the source, preview pixels across a split, one outgoing crop, reset, restoring multiple shots and draft data | Synthetic landscape playback. Vertical phone footage and live Resolve output need a separate check. |
 | Timeline | X, Space, cut buttons, delete, reset, boundary drag, fit, 2× and 4× | DOM events bypass native pointer capture and OS keyboard dispatch |
 | Captions | All 32 styles, distinct pixels, entry motion including all eight new styles past 150 ms, word transitions, active color, size, position, visibility, blank gaps and continuous gallery thumbnail animations when visible | Pixel assertions cover selected times and properties, not exact typography |
 | Safe zones | Calibrated platform guides and stepped safe-area polygon, wide caption pixels across 32 styles, guide toggle, legacy defaults, draft restore and transparent export gaps with guides visible | Synthetic footage. Calibrated from iPhone 16 Pro captures; other devices and expanded descriptions vary |

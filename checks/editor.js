@@ -101,6 +101,26 @@ async function verifyEditor(check, wait, report) {
   check(close.every((w,i)=>w>wide[i]*1.45),'split zoom '+wide+' -> '+close);
   $('#fullSplitBtn').click();
   checkShot(check,'left');
+  const previousCuts=JSON.stringify(cuts());
+  $('#singleShot').click();
+  key('x');
+  check($('#split').hidden && $('#peopleTab').hidden && $('#tlShots').children.length===1,'single shot tools');
+  const sourceBox=$('#singleSource'),bounds=sourceBox.getBoundingClientRect();
+  sourceBox.setPointerCapture=()=>{};
+  const startX=Math.round(bounds.left+bounds.width/2),distance=Math.round(bounds.width*.2);
+  const center=Math.round((.5+distance/bounds.width)*10000)/10000;
+  for(const [type,x] of [['pointerdown',startX],['pointermove',startX+distance],['pointerup',startX+distance]]){
+    sourceBox.dispatchEvent(new PointerEvent(type,{pointerId:1,clientX:x,clientY:bounds.top+bounds.height/2}));
+  }
+  checkShot(check,'right');
+  field('#singleZoom','1.5');
+  await jump(4.5,'right');
+  check(JSON.stringify(cuts())===JSON.stringify([[0,center,1.5,.5]]),'fixed crop '+JSON.stringify(cuts()));
+  $('#singleReset').click();
+  check(JSON.stringify(cuts())==='[[0,0.5]]','reset single shot');
+  $('#multipleShots').click();
+  check(JSON.stringify(cuts())===previousCuts && !$('#peopleTab').hidden,'restore multiple shots');
+  await jump(1,'left');
   const width=$('#tlTrack').offsetWidth;
   for(const zoom of [2,4,1]){
     $('[data-zoom="'+zoom+'"]').click();

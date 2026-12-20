@@ -145,6 +145,10 @@ vm.runInNewContext(runnable + `
   tab,
   galleryState: () => ({ rafId: galleryRafId, count: galleryItems.length }),
   setState(next) {
+    if ('singleShot' in next) {
+      singleShot=next.singleShot;
+      singleCrop=restoreSingleCrop(next.singleCrop);
+    }
     if ('d' in next) d = next.d;
     if ('shots' in next) shots = next.shots;
     if ('follow' in next) follow = next.follow;
@@ -453,6 +457,25 @@ api.initPeople(reframeClip);
 api.setState({ d: reframeClip, shots: reframeClip.shots, follow: true, fullSplit: false });
 assert.equal(api.isSeatReframed(reframeClip.views[0], 0), false);
 assert.deepEqual(plain(api.cuts()), [[0, 0.3], [60, 0.7], [120, 0.3]]);
+
+// A full vertical frame and a manual crop both override all speaker cuts.
+video.videoWidth=1080;
+video.videoHeight=1920;
+api.setState({singleShot:true, fullSplit:true});
+const fullFrame=api.clampedSeatBox({centers:[.5]},0);
+assert.equal(fullFrame.visW,1);
+assert.equal(fullFrame.visH,1);
+delete video.videoWidth;
+delete video.videoHeight;
+assert.deepEqual(plain(api.cuts()), [[0,.5]]);
+api.setState({singleShot:true,singleCrop:{center:.37,zoom:2,y:.62}});
+const fixedDraft=plain(api.edits());
+api.setState({singleShot:false});
+api.setState(fixedDraft);
+assert.deepEqual(plain(api.cuts()), [[0,.37,2,.62]]);
+assert.deepEqual(plain(api.effectiveModeAt(150)),fixedDraft.singleCrop);
+api.setState({singleShot:false,fullSplit:false});
+assert.deepEqual(plain(api.cuts()), [[0,.3],[60,.7],[120,.3]]);
 
 // Zooming in from 1.0x auto-anchors vertical framing toward faceY and clamps cleanly.
 api.setSeatZoom(reframeClip.views[0], 0, 1.8);

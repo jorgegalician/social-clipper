@@ -63,9 +63,15 @@
       // Compare an exact paused seek against the same sample well inside
       // its interval. The moving wave distinguishes adjacent video frames.
       const sample=async t=>{
+        // WebKit can clear seeking before dispatching seeked. The editor
+        // redraws the paused canvas in its seeked handler.
+        let painted=false;
+        const onSeeked=()=>{painted=true};
+        activeV.addEventListener('seeked',onSeeked,{once:true});
         seekTo(t);
-        for(let i=0;i<100 && activeV.seeking;i++) await wait(10);
-        check(!activeV.seeking,'paused seek timed out');
+        for(let i=0;i<100 && (!painted || activeV.seeking);i++) await wait(10);
+        activeV.removeEventListener('seeked',onSeeked);
+        check(painted && !activeV.seeking,'paused seek timed out');
         return ctx.getImageData(0,300,ctx.canvas.width,1).data;
       };
       const boundary=await sample(38/30);

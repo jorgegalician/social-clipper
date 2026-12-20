@@ -12,6 +12,16 @@
 
 #marks{background:#494358;color:#eee8ff;font-weight:600}#marks:hover{background:#63547e}
 #framing{flex:1;min-height:0;display:flex;flex-direction:column;gap:9px;overflow:auto;padding-right:2px}
+#shotModes{display:flex;background:#15141a;border-radius:9px;padding:3px}
+#shotModes button{flex:1;color:var(--dim);font-weight:600}
+#shotModes [aria-pressed=true]{background:#51416e;color:white}
+#singlePanel{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#singleSource{position:relative;margin:auto;overflow:hidden;border-radius:7px;touch-action:none;cursor:grab}
+#singleSource:active{cursor:grabbing}
+#singleImage{display:block;width:100%}
+#singleBox{position:absolute;box-shadow:0 0 0 2000px #100e1aa8,inset 0 0 0 2px var(--lilac);pointer-events:none}
+#singleBox:before,#singleBox:after{content:"";position:absolute;inset:33.33% 0;border-block:1px solid #fff5}
+#singleBox:after{inset:0 33.33%;border:0;border-inline:1px solid #fff5}
 #framing p{font-size:12px;color:var(--dim);margin:0;line-height:1.4}
 .framing-card{background:#282534;border:1px solid #3f3a4f;border-radius:10px;padding:10px 13px;display:flex;flex-direction:column;gap:8px}
 .framing-checks{display:flex;align-items:center;flex-wrap:wrap;gap:16px}
@@ -234,7 +244,13 @@ figure.can-reframe.dragging{cursor:grabbing}
  </div></div>
 </div>
 <div id="framing" hidden>
-<div class="framing-card">
+<div id="shotModes"><button id="multipleShots">Multiple shots</button><button id="singleShot">Single shot</button></div>
+<div id="singlePanel" hidden>
+<p id="singleHint"></p>
+<div id="singleSource"><canvas id="singleImage"></canvas><div id="singleBox"></div></div>
+<div class="split-zoom-row"><label id="singleZoomLabel" for="singleZoom">Zoom</label><input id="singleZoom" type="range" min="1" max="3" step=".01"><output id="singlePercent"></output><button id="singleReset">Reset framing</button></div>
+</div>
+<div class="framing-card" id="multiPanel">
 <div class="framing-checks">
 <label><input type="checkbox" id="follow"> <span id="followLabel">Follow the speaker</span></label>
 </div>
@@ -330,6 +346,9 @@ const STRINGS={
   introHtml:'<h2>Make a Reel</h2>Click your episode timeline in Resolve. Press <b>I</b> where the clip starts and <b>O</b> where it ends. Then click <b>Load I/O</b> here.',
   transcriptHint:'Click a time to listen. Edit any line to correct the transcript.',
   captionAria:'Caption {n}',
+  multipleShots:'Multiple shots',singleShot:'Single shot',
+  singleHint:'Drag to set one frame for the entire clip. No automatic cuts or speaker tracking.',
+  fullFrame:'Full frame. Zoom in to adjust the framing.',
   follow:'Follow the speaker',
   fullSplit:'Full split ⬓',
   fullSplitTitle:'Toggle between multi-framing cuts and full-clip split screen',
@@ -402,6 +421,9 @@ const STRINGS={
   introHtml:'<h2>Crear un Reel</h2>Haz clic en la línea de tiempo de tu episodio en Resolve. Pulsa <b>I</b> donde empieza el clip y <b>O</b> donde termina. Luego pulsa <b>Cargar I/O</b> aquí.',
   transcriptHint:'Pulsa un tiempo para escuchar. Edita cualquier línea para corregir la transcripción.',
   captionAria:'Subtítulo {n}',
+  multipleShots:'Varios planos',singleShot:'Plano único',
+  singleHint:'Arrastra para encuadrar todo el clip sin cortes automáticos ni seguimiento.',
+  fullFrame:'Imagen completa. Amplía para ajustar el encuadre.',
   follow:'Seguir a quien habla',
   fullSplit:'Todo en doble ⬓',
   fullSplitTitle:'Alterna entre el timeline con cortes y todo el clip en pantalla dividida',
@@ -523,6 +545,9 @@ function applyLanguage(){
  $('#autoLabel').textContent=tr('autoExport');
  $('#direct').textContent=tr('directExport');
  $('#intro').innerHTML=tr('introHtml');
+ for(const id of ['multipleShots','singleShot'])$('#'+id).textContent=tr(id);
+ $('#singleZoomLabel').textContent=tr('zoom');
+ $('#singleReset').textContent=tr('resetFraming');
  $('#followLabel').textContent=tr('follow');
  $('#fullSplitBtn').textContent=tr('fullSplit');
  $('#fullSplitBtn').title=tr('fullSplitTitle');
@@ -588,7 +613,7 @@ window.addEventListener('keydown',e=>{
   if(playing)pausePlayer();
   else playFrom(playhead>=clipDur()-.05?0:playhead)
  }else if(e.key==='x'||e.key==='X'){
-  if(fullSplit)return;
+  if(singleShot||fullSplit)return;
   e.preventDefault();
   $('#split').click()
  }
@@ -1034,6 +1059,55 @@ if(typeof navigator!=='undefined'&&navigator.mediaSession){
  }catch(_){}
 }
 
+let singleShot=false,singleCrop=restoreSingleCrop();
+function restoreSingleCrop(saved){
+ const fraction=v=>Number.isFinite(v)?Math.max(0,Math.min(1,v)):.5;
+ return {centers:[fraction(saved?.center)],cropY:[fraction(saved?.y)],zooms:[Math.max(1,Math.min(3,Number(saved?.zoom)||1))]}
+}
+function singleMode(){
+ return {kind:'single',center:singleCrop.centers[0],y:seatCropY(singleCrop,0),zoom:seatZoom(singleCrop,0)}
+}
+function drawSingleSource(){
+ const b=clampedSeatBox(singleCrop,0);
+ $('#singleZoom').value=b.z;
+ $('#singlePercent').textContent=Math.round(100*b.z)+'%';
+ $('#singleHint').textContent=tr(b.visW>.999&&b.z===1?'fullFrame':'singleHint');
+ Object.assign($('#singleBox').style,{left:b.left*100+'%',top:b.top*100+'%',width:b.visW*100+'%',height:b.visH*100+'%'});
+ const canvas=$('#singleImage');
+ if(canvas.width!==activeV.videoWidth||canvas.height!==activeV.videoHeight){
+  canvas.width=activeV.videoWidth;canvas.height=activeV.videoHeight;
+  $('#singleSource').style.width='min(100%, '+sourceAspect()*340+'px)'
+ }
+ canvas.getContext('2d').drawImage(activeV,0,0)
+}
+function chooseShotMode(single){
+ if(!d||singleShot===single)return;
+ singleShot=single;
+ changeShots()
+}
+$('#singleShot').onclick=()=>chooseShotMode(true);
+$('#multipleShots').onclick=()=>chooseShotMode(false);
+$('#singleReset').onclick=()=>{singleCrop=restoreSingleCrop();redraw();save()};
+$('#singleZoom').oninput=e=>{
+ singleCrop.zooms[0]=+e.target.value;
+ const b=clampedSeatBox(singleCrop,0);
+ setSeatPosition(singleCrop,0,b.cx,b.cy,{syncFaceY:false});
+ redraw();scheduleSave()
+};
+$('#singleSource').onpointerdown=e=>{
+ const el=$('#singleSource'),rect=el.getBoundingClientRect();
+ const b=clampedSeatBox(singleCrop,0);
+ const x=(e.clientX-rect.left)/rect.width,y=(e.clientY-rect.top)/rect.height;
+ const inside=Math.abs(x-b.cx)<=b.halfW&&Math.abs(y-b.cy)<=b.halfH;
+ el.setPointerCapture(e.pointerId);
+ el.onpointermove=ev=>{
+  setSeatPosition(singleCrop,0,(inside?b.cx:x)+(ev.clientX-e.clientX)/rect.width,
+    (inside?b.cy:y)+(ev.clientY-e.clientY)/rect.height,{syncFaceY:false});
+  redraw();scheduleSave()
+ };
+ if(!inside)el.onpointermove(e);
+ el.onpointerup=el.onpointercancel=()=>{el.onpointermove=null}
+};
 let shots=[],follow=false,fullSplit=false,splitZoom=0.68,selectedShot=0,tlZoom=1,lastRulerStep=0;
 let previewEnd=null;
 function updateSplitZoomUI(){
@@ -1065,7 +1139,7 @@ function preview(i){
  playFrom(Math.max(0,t-1.25),Math.min(end,t+1.25))
 }
 function currentFrame(){return Math.min(d.frames-1,Math.round(playhead*d.fps))}
-function shotIndex(){return fullSplit?0:Math.max(0,shots.findLastIndex(s=>s[0]<=currentFrame()))}
+function shotIndex(){return singleShot||fullSplit?0:Math.max(0,shots.findLastIndex(s=>s[0]<=currentFrame()))}
 function validGroups(raw){
  return Array.isArray(raw)&&raw.every(g=>g&&typeof g==='object'&&Number.isFinite(g.start)&&Number.isFinite(g.end)&&g.end>g.start&&typeof g.text==='string'&&Array.isArray(g.at))
 }
@@ -1686,6 +1760,7 @@ function modeForSide(side,frame=0,pair){
  return {kind:'single',center:centers[index]??d.centers[index]??centers[0],zoom:seatZoom(view,index),y:seatCropY(view,index)}
 }
 function effectiveModeAt(frame){
+ if(singleShot)return singleMode();
  if(fullSplit)return modeForSide(2,frame,layoutAt(frame).pair);
  if(follow){
   const s=shots.findLast(x=>x[0]<=frame)||shots[0]||[0,0];
@@ -1708,6 +1783,7 @@ function cutEntry(f,m){
  return z>1.001?[f,m.center,roundFrac(z,3),roundFrac(y,4)]:[f,m.center]
 }
 function cuts(){
+ if(singleShot)return [cutEntry(0,singleMode())];
  if(!follow&&!fullSplit)return d.marked?[cutEntry(0,effectiveModeAt(0))]:[];
  const result=[];
  const starts=new Set(fullSplit?[0]:shots.map(s=>s[0]));
@@ -1762,8 +1838,8 @@ function updatePlayheadUI(){
  $('#tlPlayhead').style.left=pct+'%';
  const active=shotIndex();
  [...$('#tlShots').querySelectorAll('.tl-clip')].forEach((el,i)=>{
-  el.classList.toggle('active',i===active&&follow);
-  el.classList.toggle('selected',fullSplit||i===selectedShot)
+  el.classList.toggle('active',i===active&&(singleShot||follow));
+  el.classList.toggle('selected',singleShot||fullSplit||i===selectedShot)
  })
 }
 function pairControls(box,view,shot){
@@ -1797,7 +1873,7 @@ function pairControls(box,view,shot){
 }
 function renderInspector(){
  const box=$('#shotInspector');box.replaceChildren();
- if(!d||!shots.length)return;
+ if(!d||singleShot||!shots.length)return;
  if(fullSplit){
   const head=document.createElement('div');head.className='insp-head';
   const title=document.createElement('span');title.className='insp-title';
@@ -1975,11 +2051,15 @@ function setTimelineZoom(nextZoom,anchorClientX=null){
 }
 function renderShots(){
  if(!d)return;
+ $('#singleShot').setAttribute('aria-pressed',singleShot);
+ $('#multipleShots').setAttribute('aria-pressed',!singleShot);
+ $('#singlePanel').hidden=!singleShot;
+ for(const id of ['multiPanel','shotInspector','confidence','framingHelp','peopleTab','fullSplitBtn','split','removeShotBtn','reset'])$('#'+id).hidden=singleShot;
  $('#follow').checked=follow;
  $('#follow').disabled=fullSplit;
  $('#fullSplitBtn').setAttribute('aria-pressed',fullSplit);
  $('#fullSplitBtn').disabled=!fullSplit&&!d.views.some(v=>available(v).length>=2);
- $('#split').disabled=fullSplit;
+ $('#split').disabled=singleShot||fullSplit;
  $('#removeShotBtn').disabled=fullSplit||shots.length<2;
  $('#reset').disabled=fullSplit;
  updateSplitZoomUI();
@@ -1998,12 +2078,12 @@ function renderShots(){
  // Shot blocks & draggable crossover handles
  const lane=$('#tlShots');lane.replaceChildren();
 
- if(fullSplit){
+ if(singleShot||fullSplit){
   const clip=document.createElement('div');
-  clip.className='tl-clip side-2 selected active';
+  clip.className='tl-clip selected active '+(singleShot?'side-1':'side-2');
   clip.style.left='0%';clip.style.width='100%';
   const name=document.createElement('strong');
-  name.textContent=d.views.map(v=>available(v).length>=2?splitLabel(v,v.pair):modeLabel(0,v.frame)).join(' → ');
+  name.textContent=singleShot?tr('singleShot'):d.views.map(v=>available(v).length>=2?splitLabel(v,v.pair):modeLabel(0,v.frame)).join(' → ');
   const durEl=document.createElement('small');durEl.textContent=dur.toFixed(1)+'s';
   clip.append(name,durEl);
   lane.append(clip);
@@ -2146,6 +2226,7 @@ $('#captions').onchange=()=>{redraw();save()};
 let lastScreenSig=null,lastFootageSig=null;
 function previewReframeTarget(){
  if(!d||busy||playing)return null;
+ if(singleShot)return $('#framing').hidden?null:{view:singleCrop,k:0,single:true};
  if(!$('#people').hidden&&d.people){
   const view=layoutAt(currentFrame()),k=activeReframeSeat(view);
   if(k>=0)return {view,k,id:placing,inPeople:true}
@@ -2178,6 +2259,7 @@ function redraw(force=false){
  $('figure').classList.toggle('can-reframe',!!previewReframeTarget());
  if(activeV.readyState>=2&&activeV.videoWidth&&!activeV.seeking&&
     (!playing||pictureId===null||pictureTime!==null)){
+  if(singleShot&&!$('#framing').hidden)drawSingleSource();
   const time=pictureTime??activeV.currentTime;
   const frame=Math.min(d.frames-1,Math.floor(time*d.fps+1e-6));
   const mode=reframeTarget?{kind:'single',center:reframeTarget.view.centers[reframeTarget.k],zoom:seatZoom(reframeTarget.view,reframeTarget.k),y:seatCropY(reframeTarget.view,reframeTarget.k)}:effectiveModeAt(frame);
@@ -2243,7 +2325,8 @@ $('figure').onpointerdown=e=>{
   const dx=(ev.clientX-startX)/Math.max(1,rect.width);
   const dy=(ev.clientY-startY)/Math.max(1,rect.height);
   setSeatPosition(target.view,target.k,start.cx-dx*start.visW,start.z>1.001?start.cy-dy*start.visH:start.cy);
-  if(target.inPeople){ensureFollowOnReframe();syncReframeUI(target.view,target.k,target.id)}
+  if(target.single)redraw();
+  else if(target.inPeople){ensureFollowOnReframe();syncReframeUI(target.view,target.k,target.id)}
   else{follow=true;$('#follow').checked=true;renderInspector();redraw()}
  };
  const onUp=()=>{
@@ -2260,6 +2343,9 @@ $('figure').addEventListener('wheel',e=>{
  if(!target||(!target.inPeople&&!e.ctrlKey))return;
  e.preventDefault();
  const nextZ=seatZoom(target.view,target.k)*Math.exp(-e.deltaY*0.004);
+ if(target.single){
+  const slider=$('#singleZoom');slider.value=nextZ;slider.oninput({target:slider});return
+ }
  setSeatZoom(target.view,target.k,nextZ);
  if(target.inPeople){ensureFollowOnReframe();syncReframeUI(target.view,target.k,target.id)}
  else{follow=true;$('#follow').checked=true;renderInspector();redraw()}
@@ -2345,7 +2431,7 @@ function tab(edit,focus=false,delivery=false,people=false){
  for(let id of ['#filters','#gallery'])$(id).hidden=edit||focus||delivery||people;
  $('#lines').hidden=$('#hint').hidden=!edit;
  $('#looks').setAttribute('aria-pressed',!edit&&!focus&&!delivery&&!people);$('#edit').setAttribute('aria-pressed',edit);
- if(wasPlacing)redraw(true);else if(d)$('figure').classList.toggle('can-reframe',!!previewReframeTarget());
+ if(wasPlacing||(singleShot&&focus))redraw(true);else if(d)$('figure').classList.toggle('can-reframe',!!previewReframeTarget());
  highlight();
  syncGalleryAnimation()
 }
@@ -2362,7 +2448,7 @@ function transcript(){
   div.append(b,input);$('#lines').append(div)
  })
 }
-function edits(){return {v:5,platform:$('#platform').value,fitCaptions:$('#fitCaptions').checked,people:d.people,layouts:d.views,groups,index,shots,follow,fullSplit,splitZoom,captions:$('#captions').checked,size:$('#size').value,pos:$('#pos').value,color:$('#color').value}}
+function edits(){return {v:5,platform:$('#platform').value,fitCaptions:$('#fitCaptions').checked,people:d.people,layouts:d.views,groups,index,shots,follow,fullSplit,singleShot,singleCrop:singleMode(),splitZoom,captions:$('#captions').checked,size:$('#size').value,pos:$('#pos').value,color:$('#color').value}}
 function scheduleSave(){
  if(!d)return;
  dirty=true;exportState();
@@ -2430,6 +2516,8 @@ async function load(action="load",uid=null){
   $('#reveal').hidden=true;previewEnd=null;
   d=await send(action,{uid:uid||$('#source').value,project});dirty=!!d.pending;$('#filename').value='';$('#auto').checked=false;
   $('#intro').hidden=true;$('nav').hidden=false;$('#dockSplitter').hidden=false;$('#timelineDock').hidden=false;
+  singleShot=d.saved?.singleShot===true;
+  singleCrop=restoreSingleCrop(d.saved?.singleCrop);
   fullSplit=!!d.saved?.fullSplit;
   splitZoom=Math.max(0.55,Math.min(1.15,Number(d.saved?.splitZoom??config.splitZoom??0.68)||0.68));
   d.views=restoreLayouts(d);initPeople(d);shownView=null;placing=null;
@@ -2456,7 +2544,7 @@ async function load(action="load",uid=null){
   activeV.onloadedmetadata=()=>{if(d)seekVideo(playhead)};
   activeV.src=uri;
   $('#clock').textContent=fmt(playhead)+' / '+fmt(dur);
-  transcript();renderShots();tab(false,false,false,true);redraw();
+  transcript();renderShots();tab(false,singleShot,false,!singleShot);redraw();
   statusKey(d.marked?'readyMarked':'readyReel')
  }catch(e){d=null;$('#guideBar').hidden=true;$('#reframeBadge').hidden=true;renderGuides();lastScreenSig=null;lastFootageSig=null;activeV.removeAttribute('src');activeV.load();for(const el of [screenCanvas,$('#footage')])el.getContext('2d').clearRect(0,0,el.width,el.height);$('#title').textContent='';$('#intro').hidden=false;$('#dockSplitter').hidden=true;$('#timelineDock').hidden=true;for(let id of ['nav','#people','#delivery','#filters','#gallery','#lines','#hint','#framing','.options'])$(id).hidden=true;status(String(e),true)}finally{lock(false);$('main').inert=!d;$('#timelineDock').inert=!d}
 }
