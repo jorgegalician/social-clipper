@@ -42,10 +42,12 @@ function makeEl(id = '') {
     dispatch(type) { for (const fn of this.listeners[type] || []) fn(); },
     querySelectorAll() { return []; },
     querySelector() { return makeEl(); },
-    getBoundingClientRect() { return { left: 0, top: 0, width: 600, height: 100 }; },
+    getBoundingClientRect() { return { left: 0, top: 0, right: 600, bottom: 100, width: 600, height: 100 }; },
+    drawCount: 0,
     getContext() {
+      const owner = this;
       return {
-        clearRect() {}, drawImage() {}, save() {}, restore() {}, translate() {}, scale() {},
+        clearRect() { owner.drawCount++; }, drawImage() {}, save() {}, restore() {}, translate() {}, scale() {},
         rotate() {}, strokeRect() {}, fillText() {}, strokeText() {}, beginPath() {}, roundRect() {},
         fill() {}, measureText(s) { return { width: s.length * 10 }; },
       };
@@ -64,6 +66,10 @@ const documentStub = {
   documentElement: { lang: 'en' },
   body: makeEl('body'),
   activeElement: null,
+  hidden: false,
+  listeners: {},
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+  dispatch(type) { for (const fn of this.listeners[type] || []) fn(); },
   querySelector(sel) {
     if (!elements.has(sel)) elements.set(sel, makeEl(sel));
     return elements.get(sel);
@@ -71,6 +77,10 @@ const documentStub = {
   querySelectorAll() { return []; },
   createElement(tag) { return makeEl(tag); },
 };
+
+const rafCallbacks = new Map();
+let nextRafId = 1;
+let nowMs = 0;
 
 const sentMessages = [];
 const ctx = {
@@ -102,12 +112,12 @@ const ctx = {
   },
   Option: function Option(text, value) { return { textContent: text, value }; },
   matchMedia: () => ({ matches: false }),
-  requestAnimationFrame: () => 1,
-  cancelAnimationFrame() {},
+  requestAnimationFrame: (fn) => { const id = nextRafId++; rafCallbacks.set(id, fn); return id; },
+  cancelAnimationFrame: (id) => { rafCallbacks.delete(id); },
   setTimeout,
   clearTimeout,
   structuredClone,
-  performance: { now: () => 0 },
+  performance: { now: () => nowMs },
   console,
 };
 ctx.globalThis = ctx;
@@ -130,6 +140,9 @@ vm.runInNewContext(runnable + `
   load,
   lock,
   setProgress,
+  gallery,
+  tab,
+  galleryState: () => ({ rafId: galleryRafId, count: galleryItems.length }),
   setState(next) {
     if ('d' in next) d = next.d;
     if ('shots' in next) shots = next.shots;
@@ -300,6 +313,43 @@ video.play = async () => { throw new Error('Playback denied'); };
 await api.playFrom(1);
 assert.equal(documentStub.querySelector('#play').textContent, '▶');
 assert.equal(documentStub.querySelector('#status').className, 'error');
+
+// Gallery thumbnails animate continuously whenever visible in the app (no hover needed).
+api.tab(false);
+api.gallery();
+const galleryEl = documentStub.querySelector('#gallery');
+assert.equal(galleryEl.children.length, 24, 'All 24 style thumbnails should render');
+assert.ok(api.galleryState().rafId > 0, 'Gallery animation loop must run when Styles tab is visible');
+const firstCanvas = galleryEl.children[0].children[0];
+const drawsBefore = firstCanvas.drawCount;
+nowMs += 80;
+const pendingRaf = rafCallbacks.get(api.galleryState().rafId);
+assert.equal(typeof pendingRaf, 'function', 'Gallery rAF callback must be scheduled');
+pendingRaf(nowMs);
+assert.ok(firstCanvas.drawCount > drawsBefore, 'Gallery thumbnail must redraw as time advances without hover');
+assert.ok(api.galleryState().rafId > 0, 'Gallery animation loop must reschedule itself');
+
+// Switching away from Styles tab pauses the gallery loop; returning resumes it.
+api.tab(true);
+assert.equal(api.galleryState().rafId, 0, 'Gallery animation must stop on Transcript tab');
+api.tab(false, true);
+assert.equal(api.galleryState().rafId, 0, 'Gallery animation must stop on Framing tab');
+api.tab(false, false, true);
+assert.equal(api.galleryState().rafId, 0, 'Gallery animation must stop on Export tab');
+api.tab(false);
+assert.ok(api.galleryState().rafId > 0, 'Gallery animation must resume on Styles tab');
+
+// Locking (busy overlay / export) and document visibility pause and resume the loop.
+api.lock(true);
+assert.equal(api.galleryState().rafId, 0, 'Gallery animation must pause while busy');
+api.lock(false);
+assert.ok(api.galleryState().rafId > 0, 'Gallery animation must resume when idle');
+documentStub.hidden = true;
+documentStub.dispatch('visibilitychange');
+assert.equal(api.galleryState().rafId, 0, 'Gallery animation must pause when document is hidden');
+documentStub.hidden = false;
+documentStub.dispatch('visibilitychange');
+assert.ok(api.galleryState().rafId > 0, 'Gallery animation must resume when document becomes visible');
 
 console.log('studio.html JS logic tests OK');
 

@@ -99,8 +99,22 @@ async function verifyEditor(check, wait, report) {
   $('#looks').click();
   await jump(.4,'left');
   verifyStyles(check);
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const thumb=$('#gallery canvas'), tctx=thumb.getContext('2d');
+    const snap=()=>{
+      const data=tctx.getImageData(0,0,thumb.width,thumb.height).data;
+      let h=0;
+      for(let i=0;i<data.length;i+=16)h=(Math.imul(h,31)+data[i]+data[i+1]*7+data[i+2]*11+data[i+3])|0;
+      return h;
+    };
+    const before=snap();
+    let changed=false;
+    for(let i=0;i<16 && !changed;i++){await wait(50);changed=snap()!==before}
+    check(galleryRafId!==0 && changed,'gallery thumbnails animate without hover');
+  }
   await report('log','PASS '+styles.length+' caption styles, motion, position, size, color and visibility');
   $('#edit').click();
+  check(galleryRafId===0,'gallery thumbnails pause when hidden');
   const input=$('#lines input');
   input.focus();
   key('x'); key(' ');

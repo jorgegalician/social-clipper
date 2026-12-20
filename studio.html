@@ -177,7 +177,7 @@ body.busy{cursor:progress}
 
 <script>
 const $=s=>document.querySelector(s),activeV=$('#vA'),screenCanvas=$('#screen'),send=(action,props={})=>window.webkit.messageHandlers.studio.postMessage({action,...props});
-let playing=false,playhead=0,rafId=0,loadSeq=0,playSeq=0,saveTimer=0,pendingSeekT=null;
+let playing=false,playhead=0,rafId=0,loadSeq=0,playSeq=0,saveTimer=0,pendingSeekT=null,galleryItems=[],galleryRafId=0,galleryAnimStart=null,galleryLastDraw=-Infinity;
 const styles=[
  ['Headline','Avenir Next','800','#ffde73'],['Ink','Georgia','italic bold','#ffaab8'],['Sticker','Helvetica Neue','900','#caff86'],
  ['Cinema','Baskerville','600','#ffe5bb'],['Punch','Impact','normal','#ff8a59'],['Whisper','Avenir Next','500','#c2ecff'],
@@ -324,7 +324,7 @@ function setProgress(pct=null){
  const percent=Math.max(0,Math.min(100,pct??0));
  $('#loadingProgressBar').style.transform=`translateX(${percent-100}%)`;
 }
-function lock(on){busy=on;document.body.classList.toggle('busy',on);$('#statusSpinner').hidden=!on;$('#loadingOverlay').hidden=!on;if(!on)setProgress(null);for(let id of ['#source','#refresh','#settingsBtn'])$(id).disabled=on;$('main').inert=on;$('#timelineDock').inert=on;$('#reload').disabled=$('#marks').disabled=$('#captions').disabled=on;$('#apply').disabled=on||!d}
+function lock(on){busy=on;document.body.classList.toggle('busy',on);$('#statusSpinner').hidden=!on;$('#loadingOverlay').hidden=!on;if(!on)setProgress(null);for(let id of ['#source','#refresh','#settingsBtn'])$(id).disabled=on;$('main').inert=on;$('#timelineDock').inert=on;$('#reload').disabled=$('#marks').disabled=$('#captions').disabled=on;$('#apply').disabled=on||!d;syncGalleryAnimation()}
 
 function applySettings(){
  $('#allowSplitSetting').checked=config.allowSplit!==false;
@@ -1181,24 +1181,83 @@ function redraw(force=false){
  }
  highlight()
 }
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+function thumbFrameKey(t,i){
+ const active=t<.5?0:1;
+ const age=Math.max(0,t-(active?.5:0));
+ const p=Math.min(1,age/.15);
+ let extra='';
+ if(i===3)extra='|a'+Math.min(1,.15+t*5).toFixed(4);
+ else if(i===13)extra='|e'+Math.min(1,t/.22).toFixed(4)+'|d'+Math.min(1,t/.2).toFixed(4);
+ return active+'|'+(p>=1?'1':p.toFixed(4))+extra
+}
+function shouldAnimateGallery(){
+ return !busy&&!document.hidden&&!$('#gallery').hidden&&galleryItems.length>0&&!reducedMotion.matches
+}
+function galleryTime(now=performance.now()){
+ if(galleryAnimStart===null)galleryAnimStart=now;
+ return (((now-galleryAnimStart)/1000)%1+1)%1
+}
+function drawGalleryFrame(now=performance.now()){
+ const list=$('#gallery'),rect=list.getBoundingClientRect();
+ const t=galleryTime(now);
+ const cull=rect.height>0;
+ for(const item of galleryItems){
+  if(cull){
+   const r=item.button.getBoundingClientRect();
+   if(r.bottom<rect.top||r.top>rect.bottom)continue
+  }
+  const key=thumbFrameKey(t,item.index);
+  if(item.lastKey===key)continue;
+  item.lastKey=key;
+  draw(item.canvas,t,item.index,true)
+ }
+}
+function tickGallery(now){
+ galleryRafId=0;
+ if(!shouldAnimateGallery())return;
+ if(now-galleryLastDraw>=33){galleryLastDraw=now;drawGalleryFrame(now)}
+ galleryRafId=requestAnimationFrame(tickGallery)
+}
+function syncGalleryAnimation(){
+ if(shouldAnimateGallery()){
+  if(!galleryRafId){
+   const now=performance.now();
+   galleryLastDraw=now;
+   drawGalleryFrame(now);
+   galleryRafId=requestAnimationFrame(tickGallery)
+  }
+ }else if(galleryRafId){
+  cancelAnimationFrame(galleryRafId);galleryRafId=0
+ }
+}
+document.addEventListener('visibilitychange',syncGalleryAnimation);
+reducedMotion.addEventListener?.('change',syncGalleryAnimation);
 function gallery(){
- const list=$('#gallery'),scroll=list.scrollTop;list.replaceChildren();
+ const list=$('#gallery'),scroll=list.scrollTop;list.replaceChildren();galleryItems=[];
+ const animating=!reducedMotion.matches&&!busy&&!document.hidden&&!list.hidden;
+ const t0=animating?galleryTime():0.68;
  styles.forEach(([name],i)=>{
   if(filter&&i%2!==filter-1)return;
   let b=document.createElement('button'),c=document.createElement('canvas'),s=document.createElement('span');
   c.width=360;c.height=144;s.textContent=name;b.append(c,s);b.setAttribute('aria-pressed',i===index);
-  b.onclick=()=>{index=i;$('#color').value=styles[i][3];gallery();redraw();save();updateConfig({styleIndex:i,styleColor:styles[i][3]})};
-  let id;b.onmouseenter=()=>{if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;let start=performance.now();function animate(t){if(!b.isConnected)return;draw(c,((t-start)/1000)%1,i,true);id=requestAnimationFrame(animate)}id=requestAnimationFrame(animate)};
-  b.onmouseleave=()=>{cancelAnimationFrame(id);draw(c,.68,i,true)};
-  $('#gallery').append(b);draw(c,.68,i,true)
- });list.scrollTop=scroll
+  b.onclick=()=>{
+   index=i;$('#color').value=styles[i][3];
+   for(const item of galleryItems)item.button.setAttribute('aria-pressed',item.index===index);
+   redraw();save();updateConfig({styleIndex:i,styleColor:styles[i][3]})
+  };
+  list.append(b);draw(c,t0,i,true);
+  galleryItems.push({button:b,canvas:c,index:i,lastKey:thumbFrameKey(t0,i)})
+ });list.scrollTop=scroll;
+ syncGalleryAnimation()
 }
 function tab(edit,focus=false,delivery=false){
  $('#delivery').hidden=!delivery;$('#exportTab').setAttribute('aria-pressed',delivery);exportState();
  $('#framing').hidden=!focus;$('.options').hidden=focus||delivery;$('#focus').setAttribute('aria-pressed',focus);highlight();
  for(let id of ['#filters','#gallery'])$(id).hidden=edit||focus||delivery;
  $('#lines').hidden=$('#hint').hidden=!edit;
- $('#looks').setAttribute('aria-pressed',!edit&&!focus&&!delivery);$('#edit').setAttribute('aria-pressed',edit)
+ $('#looks').setAttribute('aria-pressed',!edit&&!focus&&!delivery);$('#edit').setAttribute('aria-pressed',edit);
+ syncGalleryAnimation()
 }
 $('#focus').onclick=()=>tab(false,true);$('#looks').onclick=()=>tab(false);$('#edit').onclick=()=>tab(true);
 function transcript(){
