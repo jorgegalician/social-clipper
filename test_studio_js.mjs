@@ -48,7 +48,7 @@ function makeEl(id = '') {
       const owner = this;
       return {
         clearRect() { owner.drawCount++; }, drawImage() {}, save() {}, restore() {}, translate() {}, scale() {},
-        rotate() {}, strokeRect() {}, fillText() {}, strokeText() {}, beginPath() {}, roundRect() {},
+        rect() {}, clip() {}, rotate() {}, strokeRect() {}, fillText() {}, strokeText() {}, beginPath() {}, roundRect() {},
         fill() {}, measureText(s) { return { width: s.length * 10 }; },
       };
     },
@@ -344,7 +344,7 @@ assert.equal(documentStub.querySelector('#status').className, 'error');
 api.tab(false);
 api.gallery();
 const galleryEl = documentStub.querySelector('#gallery');
-assert.equal(galleryEl.children.length, 24, 'All 24 style thumbnails should render');
+assert.equal(galleryEl.children.length, 32, 'All 32 style thumbnails should render');
 assert.ok(api.galleryState().rafId > 0, 'Gallery animation loop must run when Styles tab is visible');
 const firstCanvas = galleryEl.children[0].children[0];
 const drawsBefore = firstCanvas.drawCount;

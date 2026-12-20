@@ -7,6 +7,7 @@ let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 #else
 let root = fm.homeDirectoryForCurrentUser.appendingPathComponent("Movies/Social Clipper")
 #endif
+let captionStyleCount = 32
 let configURL = root.appendingPathComponent("config.json")
 let defaultExportDir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path
 let resources = Bundle.main.resourceURL!
@@ -41,7 +42,7 @@ func readStoredConfig() -> (language: String, exportDir: String, allowSplit: Boo
         if let l = obj["language"] as? String, ["auto", "en", "es"].contains(l) { language = l }
         if let sp = obj["allowSplit"] as? Bool { allowSplit = sp }
         if let sz = obj["splitZoom"] as? Double { splitZoom = max(0.55, min(1.15, sz)) }
-        if let si = obj["styleIndex"] as? Int, si >= 0, si < 24 { styleIndex = si }
+        if let si = obj["styleIndex"] as? Int, si >= 0, si < captionStyleCount { styleIndex = si }
         if let ss = obj["styleSize"] as? String, [".066", ".081", ".1"].contains(ss) { styleSize = ss }
         if let spos = obj["stylePos"] as? String, [".42", ".54", ".65"].contains(spos) { stylePos = spos }
         if let sc = obj["styleColor"] as? String, isValidHexColor(sc) { styleColor = sc }
@@ -161,7 +162,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
         if let sp = patch["allowSplit"] as? Bool { cfg.allowSplit = sp }
         if let sz = patch["splitZoom"] as? Double { cfg.splitZoom = max(0.55, min(1.15, sz)) }
         else if let szi = patch["splitZoom"] as? Int { cfg.splitZoom = max(0.55, min(1.15, Double(szi))) }
-        if let si = patch["styleIndex"] as? Int, si >= 0, si < 24 { cfg.styleIndex = si }
+        if let si = patch["styleIndex"] as? Int, si >= 0, si < captionStyleCount { cfg.styleIndex = si }
         if let ss = patch["styleSize"] as? String, [".066", ".081", ".1"].contains(ss) { cfg.styleSize = ss }
         if let spos = patch["stylePos"] as? String, [".42", ".54", ".65"].contains(spos) { cfg.stylePos = spos }
         if let sc = patch["styleColor"] as? String, isValidHexColor(sc) { cfg.styleColor = sc }

@@ -26,6 +26,8 @@ The margins are calibrated from iPhone 16 Pro captures mapped back to 1080×1920
 
 Switch styles during playback to see how each one animates the spoken words. For stacked shots, try **Middle** and a smaller size to keep the words between the speakers’ faces.
 
+Under **Energetic**, **Pow** punches each word forward, **Jelly** stretches a candy-colored pill, **Arcade** drops letters in pixel steps and **Confetti** throws a small burst around each beat. Under **Editorial**, **Marker** sweeps a highlighter across the word, **Singalong** fills the letters with color, **Skip** bounces a dot over the text and **Flipboard** flips a tile into place.
+
 ![The interview keeps playing as captions switch between Bounce, Sticker, Punch, and Typewriter](docs/demo/styles.gif)
 
 <details>
@@ -114,8 +116,8 @@ The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts 
 | People | Leftmost tab, click to add, per-view identity swaps, per-person visual reframing (crop overlay, live preview, horizontal/vertical/zoom controls, reset and clip-wide application), rename, exclude, restore, reset, choose and swap split pairs with `Name / Name` or `P1 / P2` labels, new-process persistence | Automatic suggestions use seating order and lip motion. Review identity changes by hand. |
 | Shots | Pixels for left, right, split, full split, follow toggle, zoomed single-shot crops and frame before/after a cut. At minimum and default zoom, neither panel may show the opposite speaker’s color. White marker widths measure split and single-shot zoom. Resolve crop bounds and zoomed pan/tilt clamping are checked in unit tests. | Live check samples rendered shot colors; live Resolve zoomed single-shot export is unverified unless `--resolve` is run |
 | Timeline | X, Space, cut buttons, delete, reset, boundary drag, fit, 2× and 4× | DOM events bypass native pointer capture and OS keyboard dispatch |
-| Captions | All 24 styles, distinct pixels, entry motion where applicable, word transitions, active color, size, position, visibility, blank gaps and continuous gallery thumbnail animations when visible | Pixel assertions cover selected times and properties, not exact typography |
-| Safe zones | Calibrated platform guides and stepped safe-area polygon, wide caption pixels across 24 styles, guide toggle, legacy defaults, draft restore and transparent export gaps with guides visible | Synthetic footage. Calibrated from iPhone 16 Pro captures; other devices and expanded descriptions vary |
+| Captions | All 32 styles, distinct pixels, entry motion including all eight new styles past 150 ms, word transitions, active color, size, position, visibility, blank gaps and continuous gallery thumbnail animations when visible | Pixel assertions cover selected times and properties, not exact typography |
+| Safe zones | Calibrated platform guides and stepped safe-area polygon, wide caption pixels across 32 styles, guide toggle, legacy defaults, draft restore and transparent export gaps with guides visible | Synthetic footage. Calibrated from iPhone 16 Pro captures; other devices and expanded descriptions vary |
 | Editing and persistence | Transcript input, shortcut suppression, autosave and restart with restored transcript, shots, zoom and styling | Local draft only. Live check reads back Resolve metadata |
 | Reel creation | Busy state, visible progress without resizing the fill, cancel, retry, Swift PNG transport, 180-frame ProRes 4444 overlay, alpha and highlights, outgoing cut list | Default Resolve timeline operations use fixtures and Python doubles |
 | Export | Real 180×320 FFmpeg composites in H.264, HEVC and ProRes HQ, decoded caption pixels and tone frequencies, publication tests | Live Quick Export is separate |

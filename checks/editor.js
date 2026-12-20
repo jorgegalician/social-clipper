@@ -185,7 +185,7 @@ function verifyStyles(check) {
     return {count,green,left,right,y:sum/count,hash,minX,maxX,maxY};
   }
   function at(t){ playhead=t; redraw(); return pixels(); }
-  check(styles.length>=24 && $('#gallery').children.length===styles.length,'style gallery');
+  check(styles.length>=32 && $('#gallery').children.length===styles.length,'style gallery');
   check($('#fitCaptions').checked && $('#platform').value==='all' && $('#guides').hidden,'safe zone defaults');
   const original=groups[0].text;
   groups[0].text='Make every moment count';
@@ -221,6 +221,10 @@ function verifyStyles(check) {
     check(a.count>500 && b.count>500 && Math.abs(a.y/h-.8)<.12,name+' layout');
     if(i!==3)check(a.hash!==b.hash,name+' word transition');
     if(![8,15,17,21].includes(i))check(early.hash!==a.hash,name+' entry animation '+JSON.stringify([early,a]));
+    if(i>=24){
+      const late=at(.18);
+      check(late.hash!==a.hash && late.hash!==early.hash,name+' animation after 150 ms');
+    }
     if(name==='Typewriter')check(a.count<b.count*.7,'Typewriter revealed future words');
     unique.add(a.hash);
   }

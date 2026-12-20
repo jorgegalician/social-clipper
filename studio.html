@@ -286,7 +286,12 @@ const styles=[
  ['Rewind','Impact','normal','#ff795f'],['Velvet','Baskerville','italic bold','#edbbff'],
  ['Bubble','Avenir Next','800','#99d4ff'],['Signature','Snell Roundhand','bold','#ffe599'],
  ['Scoreboard','Menlo','bold','#b9ff6e'],['Focus','Georgia','bold','#e2f0ff'],
- ['Stamp','Helvetica Neue','900','#ffc148'],['Letterpress','Courier New','bold','#f7e3bc']
+ ['Stamp','Helvetica Neue','900','#ffc148'],['Letterpress','Courier New','bold','#f7e3bc'],
+ // Keep saved indices stable. Pairs are Energetic / Editorial, with word duration in seconds.
+ ['Pow','Impact','normal','#ffdf32',.24],['Marker','Georgia','italic bold','#bbff69',.3],
+ ['Jelly','Arial Rounded MT Bold','bold','#ff85cf',.32],['Singalong','Avenir Next','900','#52fff1',.38],
+ ['Arcade','Menlo','bold','#afff49',.24],['Skip','Baskerville','bold','#ffb749',.32],
+ ['Confetti','Arial Black','900','#ff7996',.36],['Flipboard','Helvetica Neue','bold','#ffcf59',.28]
 ];
 const STRINGS={
  en:{
@@ -623,6 +628,9 @@ function group(words){
   }
  }return out
 }
+function wordProgress(age,i){
+ return Math.min(1,age/(styles[i][4]??.15))
+}
 function captionFrameKey(t,i=index){
  const gi=groups.findIndex(g=>t>=g.start&&t<g.end);
  if(gi<0)return 'blank';
@@ -632,7 +640,7 @@ function captionFrameKey(t,i=index){
  const starts=words.length===g.at.length?g.at:words.map((_,k)=>g.start+k*(g.end-g.start)/words.length);
  const active=Math.max(0,starts.findLastIndex(x=>x<=t));
  const age=Math.max(0,t-starts[active]);
- const p=Math.min(1,age/.15);
+ const p=wordProgress(age,i);
  const gAge=Math.max(0,t-g.start);
  let extra='';
  if(i===3){const a=Math.min(1,.15+gAge*5);extra='|a'+a.toFixed(4)}
@@ -717,8 +725,8 @@ function draw(canvas,t,i=index,thumb=false){
  if(!g||!g.text.trim())return;
  const [name,font,weight,defaultColor]=styles[i],accent=thumb?defaultColor:$('#color').value;
  let words=g.text.trim().split(/\s+/),starts=words.length===g.at.length?g.at:words.map((_,k)=>g.start+k*(g.end-g.start)/words.length);
- let active=Math.max(0,starts.findLastIndex(x=>x<=t)),age=Math.max(0,t-starts[active]),p=Math.min(1,age/.15);
- if([4,6,10,12,16,20,22].includes(i))words=words.map(x=>x.toUpperCase());
+ let active=Math.max(0,starts.findLastIndex(x=>x<=t)),age=Math.max(0,t-starts[active]),p=wordProgress(age,i);
+ if([4,6,10,12,16,20,22].includes(i)||['Pow','Arcade','Flipboard'].includes(name))words=words.map(x=>x.toUpperCase());
  if(i===4){words=[words[active]];active=0}
  let fs=W*(thumb?.126:+$('#size').value)*(i===4?1.55:i===7?1.16:i===19?1.27:1),limit=W*(thumb?.92:.87);
  function setFont(){c.font=weight+' '+fs+'px "'+font+'",sans-serif';c.textAlign='center';c.textBaseline='middle'}
@@ -733,11 +741,12 @@ function draw(canvas,t,i=index,thumb=false){
   if(!measured.has(text))measured.set(text,c.measureText(text).width);
   return measured.get(text)
  }
- const gap=[2,14,18,20].includes(i)?.35:.26;
+ const kinetic=!!styles[i][4];
+ const gap=kinetic?.4:[2,14,18,20].includes(i)?.35:.26;
  const length=a=>a.reduce((s,x)=>s+width(x),0)+fs*gap*(a.length-1);
  // Reserve the largest animated word expansion, side bearings, boxes and glow.
  const zoom=[10,22].includes(i)?1.2:[0,4,12,18,21].includes(i)?1.1:1;
- const pad=i===12?.58:[10,22].includes(i)?.36:.25;
+ const pad=kinetic?.47:i===12?.58:[10,22].includes(i)?.36:.25;
  const extent=a=>length(a)+(zoom-1)*Math.max(...a.map(width))+2*pad*fs;
  if(zone)limit=W*(zRight-zLeft-.02);
  let split=words.length;
@@ -759,7 +768,7 @@ function draw(canvas,t,i=index,thumb=false){
   center=W*(zLeft+zRight)/2;
   const low=bottom-half*fs,high=top+half*fs;
   mid=position==='.65'?low:(high+low)/2;
- }else fs*=Math.min(1,limit/Math.max(...lines.map(length)));
+ }else fs*=Math.min(1,limit/Math.max(...lines.map(kinetic?extent:length)));
  measured.clear();setFont();
  let y=mid-(lines.length-1)*fs*.63,k=0;
  function box(x,y,w,h,r,color){c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
@@ -801,6 +810,63 @@ function draw(canvas,t,i=index,thumb=false){
    if(i===22){ink=on?accent:'#fff';if(on)scale=1.2-.2*p;else if(k>active)c.globalAlpha=.45}
    if(i===23){ink='#221d19';if(k>active)c.globalAlpha=.18;else if(on)c.globalAlpha=.25+.75*p}
    c.translate(x+w/2,y+dy);c.scale(scale,scale);
+   const dark='#151126';
+   if(name==='Pow'){
+    // A hard offset outline and a quick impact squash.
+    if(on){ink=accent;c.scale(1,1+.22*Math.sin(2*Math.PI*p)*(1-p))}
+    c.lineJoin='round';c.lineWidth=fs*.14;c.strokeStyle=dark;
+    c.strokeText(text,fs*.065,fs*.075);c.strokeText(text,0,0)
+   }
+   if(name==='Marker'){
+    if(on){
+     const sweep=1-(1-p)**3;
+     box(-w/2-fs*.12,-fs*.46,(w+fs*.24)*sweep,fs*.94,fs*.04,accent);
+     box(-w/2-fs*.05,fs*.4,(w+fs*.21)*sweep,fs*.12,fs*.02,accent)
+    }
+   }
+   if(name==='Jelly'&&on){
+    const spring=Math.sin(3*Math.PI*p)*(1-p);
+    c.scale(1,1+.38*spring);
+    box(-w/2-fs*.16,-fs*.49,w+fs*.32,fs*.98,fs*.49,accent);
+    ink=dark
+   }
+   if(name==='Singalong'){
+    ink=k<active?accent:'#fff';
+   }
+   if(name==='Arcade'){
+    const step=on?Math.round(4*(1-p)):0;
+    c.translate(0,-step*fs*.045);
+    for(let j=3;j>0;j--){
+     const offset=fs*.032*j;
+     c.fillStyle=j===3?'#190834':j===2?'#f82790':'#6c30e9';
+     c.fillText(text,offset,offset)
+    }
+    if(on)ink=accent
+   }
+   if(name==='Skip'&&on){
+    const r=fs*.1;
+    const ballY=-fs*(.55+.25*Math.sin(Math.PI*p));
+    box(-w/2+w*p-r,ballY-r,2*r,2*r,r,accent);
+    ink=accent
+   }
+   if(name==='Confetti'&&on){
+    ink=accent;
+    for(let j=0;j<8;j++){
+     c.save();
+     c.translate((j%4-1.5)*w/4+(j%2?1:-1)*fs*.16*p,
+                 (j<4?-1:1)*fs*(.34+(.42+.1*(j%3))*p));
+     c.rotate(j+p*5);
+     const size=fs*.09*(1-p);
+     box(-size/2,-size,size,size*2,0,[accent,'#60fff0','#ffdb52'][j%3]);
+     c.restore()
+    }
+    c.translate(0,-fs*.09*Math.sin(Math.PI*p))
+   }
+   if(name==='Flipboard'){
+    if(on)c.scale(1,.18+.82*Math.sin(p*Math.PI/2));
+    box(-w/2-fs*.14,-fs*.55,w+fs*.28,fs*1.1,fs*.08,on?accent:dark);
+    ink=on?dark:'#fff'
+   }
    if(i===14){c.rotate((k%2?1:-1)*.056);box(-w/2-fs*.1,-fs*.54,w+fs*.2,fs*1.08,0,on?accent:'#fff6e9')}
    if(i===18)box(-w/2-fs*.15,-fs*.55,w+fs*.3,fs*1.1,fs*.54,on?accent:'#121829e8')
    if(i===20)box(-w/2-fs*.13,-fs*.56,w+fs*.26,fs*1.12,fs*.06,'#111922f0')
@@ -809,7 +875,7 @@ function draw(canvas,t,i=index,thumb=false){
    if(i===12){c.shadowColor=accent;c.shadowBlur=fs*(on?.35:.14);c.fillStyle=accent;c.fillText(text,0,0)}
    if(i===10&&on)c.rotate(-.07*(1-p));
    // WebKit can ignore globalAlpha on shadowed text. Apply opacity to each ink instead.
-   const shadowed=![9,12,13,14,15,16,17,18,20,23].includes(i)&&!(i===2&&on);
+   const shadowed=!['Pow','Arcade','Flipboard'].includes(name)&&!(name==='Jelly'&&on)&&![9,12,13,14,15,16,17,18,20,23].includes(i)&&!(i===2&&on);
    if(shadowed){
     const opacity=c.globalAlpha;
     c.globalAlpha=1;
@@ -818,7 +884,15 @@ function draw(canvas,t,i=index,thumb=false){
     c.shadowColor='#08040f'+alphaHex(237);c.shadowBlur=fs*.1;c.shadowOffsetY=fs*.045;
     c.lineJoin='round';c.lineWidth=fs*([4,6,10].includes(i)?.108:.033);c.strokeStyle='#15121d'+alphaHex(187);c.strokeText(text,0,0);
    }
-   c.fillStyle=ink;c.fillText(text,0,0);c.restore();
+   c.fillStyle=ink;c.fillText(text,0,0);
+   if(on&&(name==='Marker'||name==='Singalong')){
+    // Reveal the second ink over the same shaped glyphs, including ligatures.
+    const sweep=name==='Marker'?1-(1-p)**3:p;
+    c.beginPath();c.rect(-w/2-fs*.12,-fs,(w+fs*.24)*sweep,2*fs);c.clip();
+    c.shadowColor='transparent';c.fillStyle=name==='Marker'?dark:accent;c.fillText(text,0,0)
+   }
+   if(name==='Flipboard')box(-w/2-fs*.14,0,w+fs*.28,fs*.027,0,'#0006');
+   c.restore();
    x+=w+fs*gap;k++
   } y+=fs*1.26
  }
@@ -2195,7 +2269,7 @@ const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 function thumbFrameKey(t,i){
  const active=t<.5?0:1;
  const age=Math.max(0,t-(active?.5:0));
- const p=Math.min(1,age/.15);
+ const p=wordProgress(age,i);
  let extra='';
  if(i===3)extra='|a'+Math.min(1,.15+t*5).toFixed(4);
  else if(i===13)extra='|e'+Math.min(1,t/.22).toFixed(4)+'|d'+Math.min(1,t/.2).toFixed(4);
