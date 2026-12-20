@@ -131,7 +131,7 @@ vm.runInNewContext(runnable + `
   group,
   sanitizeShots,
   applyCoverage,
-  autoShotsFor, restoredShots, restoreFit, restoreLayouts, initPeople, splitLabel, modeLabel, edits,
+  autoShotsFor, restoredShots, restoreFit, safeZone, restoreLayouts, initPeople, splitLabel, modeLabel, edits,
   effectiveModeAt,
   cuts,
   captionFrameKey,
@@ -246,6 +246,15 @@ for (const [saved,fit,platform] of [[undefined,true,'all'],[{v:3},false,'all'],
   assert.equal(api.edits().fitCaptions,fit);
   assert.equal(api.edits().platform,platform);
   assert.ok(!('showGuides' in api.edits()));
+}
+for (const [platform,expected] of [
+  ['shorts',{left:.04,top:.06,right:.87,bottom:.85,rightTop:.51,crop:0}],
+  ['reels',{left:.05,top:.1,right:.84,bottom:.84,rightTop:.49,crop:.047}],
+  ['tiktok',{left:.05,top:.14,right:.83,bottom:.82,rightTop:.5,crop:.047}],
+  ['all',{left:.05,top:.14,right:.83,bottom:.82,rightTop:.49,crop:.047}],
+]) {
+  api.restoreFit({fitCaptions:true,platform});
+  assert.deepEqual(plain(api.safeZone()), expected, 'Calibrated safe zone for ' + platform);
 }
 
 // Test K: lock() and setProgress() toggle spinners, overlay, and progress bar

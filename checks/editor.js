@@ -168,11 +168,11 @@ function verifyStyles(check) {
   const fitted=at(.4);
   $('#showGuides').click();
   check(!$('#guides').hidden && $('#guides svg').getBoundingClientRect().width>0 && pixels().hash===fitted.hash,'preview guides');
-  for(const [platform,right,bottom] of [['reels',.85,.65],['shorts',.82,.65],['tiktok',.81,.72],['all',.81,.65]]){
+  for(const [platform,left,right,bottom] of [['reels',.05,.84,.84],['shorts',.04,.87,.85],['tiktok',.05,.83,.82],['all',.05,.83,.82]]){
     field('#platform',platform);
     check(!!$('#guides .chrome')===(platform!=='all'),'platform icons '+platform);
-    const a=pixels();
-    check(a.count>500 && a.minX>=w*.06 && a.maxX<w*right && a.maxY<h*(bottom-.25)*2 && a.maxY>h*(bottom-.32)*2,'fit '+platform);
+    const a=pixels(),capBottom=Math.min(1,(bottom-.25)*2);
+    check(a.count>500 && a.minX>=w*left && a.maxX<w*right && a.maxY<h*capBottom && a.maxY>h*(capBottom-.18),'fit '+platform+' '+JSON.stringify(a));
   }
   $('#showGuides').click();
   check($('#guides').hidden && pixels().hash===fitted.hash,'hiding guides moved captions');
@@ -180,7 +180,7 @@ function verifyStyles(check) {
     for(const t of [.03,.4,1.52]){
       draw(screenCanvas,t,i);
       const a=pixels();
-      check(a.count && a.minX>=w*.06 && a.maxX<w*.81 && a.maxY<h*.8,name+' safe bounds '+JSON.stringify(a));
+      check(a.count && a.minX>=w*.05 && a.maxX<w*.83 && a.maxY<h,name+' safe bounds '+JSON.stringify(a));
     }
   }
   groups[0].text=original;

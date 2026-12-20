@@ -591,24 +591,31 @@ function captionFrameKey(t,i=index){
  else if(i===13){extra='|e'+Math.min(1,gAge/.22).toFixed(4)+'|d'+Math.min(1,gAge/.2).toFixed(4)}
  return gi+'|'+active+'|'+(p>=1?'1':p.toFixed(4))+extra
 }
-// Approximate portrait UI insets, in percent. All three uses their intersection.
+// Calibrated portrait UI insets (percent of 1080x1920), measured on iPhone 16 Pro
+// with a small buffer for 2-line captions and Reels tab header. All three uses their intersection.
 const platforms={
- reels:{top:14,right:15,bottom:35,title:'Reels',icons:['heart','comment','send','save']},
- tiktok:{top:11,right:19,bottom:28,title:'TikTok',icons:['profile','heart','comment','save','share']},
- shorts:{top:15,right:18,bottom:35,title:'Shorts',icons:['like','dislike','comment','share','remix']}
+ reels:{top:10,right:16,bottom:16,left:5,rightTop:49,crop:4.7,title:'Reels',icons:['heart','comment','repost','send','save'],disc:'square'},
+ tiktok:{top:14,right:17,bottom:18,left:5,rightTop:50,crop:4.7,title:'For You',icons:['profile','heart','comment','save','share'],disc:'circle'},
+ shorts:{top:6,right:13,bottom:15,left:4,rightTop:51,crop:0,title:'Shorts',icons:['heart','comment','save','share','remix'],disc:'square'}
 };
-const combined={};
-for(const edge of ['top','right','bottom'])combined[edge]=Math.max(...Object.values(platforms).map(p=>p[edge]));
+const combined={
+ top:Math.max(...Object.values(platforms).map(p=>p.top)),
+ right:Math.max(...Object.values(platforms).map(p=>p.right)),
+ bottom:Math.max(...Object.values(platforms).map(p=>p.bottom)),
+ left:Math.max(...Object.values(platforms).map(p=>p.left)),
+ rightTop:Math.min(...Object.values(platforms).map(p=>p.rightTop)),
+ crop:Math.max(...Object.values(platforms).map(p=>p.crop))
+};
 function safeZone(){
  const p=platforms[$('#platform').value]||combined;
- return {left:.06,top:p.top/100,right:1-p.right/100,bottom:1-p.bottom/100};
+ return {left:p.left/100,top:p.top/100,right:(100-p.right)/100,bottom:(100-p.bottom)/100,rightTop:p.rightTop/100,crop:p.crop/100};
 }
 const guideIcons={
  heart:'M12 21 3 12C-2 5 7 0 12 6C17 0 26 5 21 12Z',
  comment:'M21 11a9 9 0 1 0-16 6l-2 5 6-2a9 9 0 0 0 12-9Z',
+ repost:'M7 7h11l-3-3m3 3-3 3M17 17H6l3 3m-3-3 3-3',
  send:'M2 3 22 2 14 22 10 13ZM10 13 22 2',
  save:'M5 3H19V22L12 17 5 22Z',
- like:'M3 10H7V21H3ZM7 10 13 2Q16 2 14 9H21L19 21H7Z',
  share:'M2 19Q3 9 13 8V3L22 12 13 20V15Q6 14 2 19Z',
  profile:'M12 2a10 10 0 1 0 .01 0M12 5a3 3 0 1 0 .01 0M5 19Q12 8 19 19',
  remix:'M3 11a9 9 0 0 1 17-3M20 3v5h-5M21 13a9 9 0 0 1-17 3M4 21v-5h5'
@@ -618,17 +625,33 @@ function renderGuides(){
  layer.hidden=!d||!$('#showGuides').checked;
  if(layer.hidden)return;
  const p=platforms[$('#platform').value],z=safeZone();
- const x=z.left*1080,y=z.top*1920,w=(z.right-z.left)*1080,h=(z.bottom-z.top)*1920;
- const icons=p?.icons.map((key,n)=>`<path transform="translate(945 ${1500-(p.icons.length-1-n)*154}) scale(3.6) ${key==='dislike'?'rotate(180 12 12)':''}" d="${guideIcons[key==='dislike'?'like':key]}"/>`).join('');
+ const lx=z.left*1080,rx=z.right*1080,urx=(1-z.left)*1080;
+ const ty=z.top*1920,my=z.rightTop*1920,by=z.bottom*1920;
+ const safePoly=`M${lx} ${ty}H${urx}V${my}H${rx}V${by}H${lx}Z`;
+ const cropPx=z.crop*1080;
+ const cropLines=cropPx>0?`<line x1="${cropPx}" y1="0" x2="${cropPx}" y2="1920" stroke="#ffffff" stroke-opacity=".28" stroke-width="2" stroke-dasharray="10 10"/><line x1="${1080-cropPx}" y1="0" x2="${1080-cropPx}" y2="1920" stroke="#ffffff" stroke-opacity=".28" stroke-width="2" stroke-dasharray="10 10"/>`:'';
+ let chrome='';
+ if(p){
+  const colX=(rx+(1080-cropPx))/2;
+  const step=(1840-my-40)/p.icons.length;
+  const icons=p.icons.map((key,n)=>`<path transform="translate(${colX-36} ${my+16+n*step}) scale(3)" d="${guideIcons[key]}"/>`).join('');
+  const disc=p.disc==='circle'?`<circle cx="${colX}" cy="1842" r="34" stroke="white" stroke-width="4" fill="none"/>`:`<rect x="${colX-32}" y="1810" width="64" height="64" rx="14" stroke="white" stroke-width="4" fill="none"/>`;
+  const titleX=p.title==='For You'?540:lx+24;
+  const titleAnchor=p.title==='For You'?'middle':'start';
+  const titleY=p.title==='Shorts'?88:p.title==='For You'?226:154;
+  const metaY=by+52;
+  chrome=`<g class="chrome" opacity=".82">
+   <text x="${titleX}" y="${titleY}" text-anchor="${titleAnchor}" fill="white" font-size="48" font-weight="700">${p.title}</text>
+   <g stroke="white" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">${icons}</g>${disc}
+   <g fill="white"><circle cx="${lx+48}" cy="${metaY}" r="32"/><rect x="${lx+98}" y="${metaY-14}" width="260" height="26" rx="13"/>
+   <rect x="${lx+16}" y="${metaY+56}" width="${Math.max(260,rx-lx-120)}" height="20" rx="10"/><rect x="${lx+16}" y="${metaY+98}" width="${Math.max(180,(rx-lx)*0.6)}" height="18" rx="9"/></g>
+  </g>`;
+ }
  layer.innerHTML=`<svg viewBox="0 0 1080 1920" preserveAspectRatio="none">
-  <path fill="#261b39" fill-opacity=".42" fill-rule="evenodd" d="M0 0H1080V1920H0Z M${x} ${y}h${w}v${h}h-${w}Z"/>
-  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#bcffe5" stroke-width="4" stroke-dasharray="16 12"/>
-  ${p?`<g class="chrome" opacity=".82">
-   <text x="64" y="130" fill="white" font-size="54" font-weight="700">${p.title}</text>
-   <g stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">${icons}</g>
-   <g fill="white"><circle cx="98" cy="1550" r="36"/><rect x="160" y="1536" width="285" height="28" rx="14"/>
-   <rect x="65" y="1635" width="720" height="20" rx="10"/><rect x="65" y="1690" width="510" height="20" rx="10"/></g>
-  </g>`:''}</svg>`;
+  <path fill="#261b39" fill-opacity=".42" fill-rule="evenodd" d="M0 0H1080V1920H0Z ${safePoly}"/>
+  ${cropLines}
+  <path d="${safePoly}" fill="none" stroke="#bcffe5" stroke-width="4" stroke-dasharray="16 12"/>
+  ${chrome}</svg>`;
 }
 $('#showGuides').onchange=renderGuides;
 $('#fitCaptions').onchange=$('#platform').onchange=()=>{
