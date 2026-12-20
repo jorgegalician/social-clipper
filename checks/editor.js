@@ -174,6 +174,10 @@ function verifyStyles(check) {
     const a=pixels(),capBottom=Math.min(1,(bottom-.25)*2);
     check(a.count>500 && a.minX>=w*left && a.maxX<w*right && a.maxY<h*capBottom && a.maxY>h*(capBottom-.18),'fit '+platform+' '+JSON.stringify(a));
   }
+  field('#pos','.42');
+  const upper=pixels();
+  check(upper.count>500 && upper.minX>=w*.05 && upper.maxX<=w*.95 && Math.abs((upper.minX+upper.maxX)/2-w/2)<w*.04 && upper.maxY<h*(.49-.25)*2,'upper centered above right icons '+JSON.stringify(upper));
+  field('#pos','.65');
   $('#showGuides').click();
   check($('#guides').hidden && pixels().hash===fitted.hash,'hiding guides moved captions');
   for(const [i,[name]] of styles.entries()){
