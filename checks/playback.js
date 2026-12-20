@@ -26,10 +26,17 @@
         if(high-low<20) flashes++;
         if(args[1]<activeV.videoWidth/2) left++; else right++;
       };
+      // WebKit can advance currentTime ahead of the first displayed frame.
+      // Begin the continuous-motion sample on the picture itself.
+      let ready = false;
+      function warmup(_, metadata) {
+        ready = metadata.mediaTime>=.2;
+        if(!ready) activeV.requestVideoFrameCallback(warmup);
+      }
+      activeV.requestVideoFrameCallback(warmup);
       $('#play').click();
-      // Exclude decoder startup. The start phase separately bounds startup time.
-      for (let i=0; i<100 && activeV.currentTime<.2; i++) await wait(10);
-      check(activeV.currentTime>=.2 && activeV.currentTime<.6,'cadence startup');
+      for (let i=0; i<100 && !ready; i++) await wait(10);
+      check(ready && activeV.currentTime<.6,'cadence startup');
       let last=ctx.getImageData(200,300,100,1).data, changed=0, longest=0;
       const start=performance.now();
       let previous=start;
@@ -77,13 +84,30 @@
     }
     const toggle = () => $('#play').click();
     let frames = 0, draws = 0;
-    function frame() { frames++; activeV.requestVideoFrameCallback(frame); }
+    let presented = -1;
+    function frame(_, metadata) {
+      frames++;
+      if (!activeV.seeking) presented = metadata.mediaTime;
+      activeV.requestVideoFrameCallback(frame);
+    }
     activeV.requestVideoFrameCallback(frame);
     const ctx = $('#footage').getContext('2d');
     const draw = ctx.drawImage.bind(ctx);
     ctx.drawImage = (...args) => { draw(...args); if (args[0]===activeV) draws++; };
 
-    async function measure(name, tone, expected) {
+    async function measure(name, tone, from, action) {
+      // A seek can update currentTime before the old picture disappears.
+      // Keep the ruler's existing 200 ms seek allowance, then give playback
+      // the same startup budget as play/resume. Count a full second after it.
+      const command = performance.now();
+      presented = -1;
+      if (action) action();
+      if (tone!==null) {
+        const deadline = command + (name==='seek' ? 700 : 500);
+        while (presented<=from && performance.now()<deadline) await wait(5);
+        check(presented>from && performance.now()<deadline,name+': slow start');
+      }
+      const startup = performance.now()-command;
       await report('meter','');
       frames = draws = 0;
       const start = performance.now();
@@ -91,26 +115,24 @@
       const elapsed = (performance.now()-start)/1000;
       const t = playhead, fps = frames/elapsed, paints = draws/elapsed;
       const levels = await report('meter','');
-      await report('log', name+' t='+t.toFixed(2)+' fps='+fps.toFixed(1)+' draws/s='+paints.toFixed(1)
+      await report('log', name+' t='+t.toFixed(2)+' startup='+Math.round(startup)+' ms fps='+fps.toFixed(1)+' draws/s='+paints.toFixed(1)
         +' tone blocks (500/1000 Hz)='+levels.join('/'));
+      const expected = tone===null ? from : from+elapsed;
       check(Math.abs(t-expected)<0.35, name+': wrong playhead');
       if (tone===null) {
         check(!playing && activeV.paused && Math.max(...levels)<5, name+': still playing');
         return;
       }
       check(playing && !activeV.paused && Math.abs(t-activeV.currentTime)<0.12, name+': clock drift');
-      check(fps>=22 && paints>=22, name+': video stalled or choppy');
+      check(fps>=25 && paints>=25, name+': video stalled or choppy');
       check(levels[tone]>=60 && levels[1-tone]<10, name+': missing or wrong audio');
     }
 
-    toggle();
-    await measure('start',0,1);
+    await measure('start',0,0,toggle);
     toggle();
     await wait(250);
     await measure('pause',null,playhead);
-    const resumeAt = playhead;
-    toggle();
-    await measure('resume',0,resumeAt+1);
+    await measure('resume',0,playhead,toggle);
     // Synthetic pointer events cannot acquire native capture. Keep all scrub handlers intact.
     const ruler = $('#tlRuler');
     ruler.setPointerCapture = () => {};
@@ -120,19 +142,16 @@
     }));
     drag('pointerdown', 1);
     for (let i=0; i<=20; i++) drag('pointermove', 1+i/8);
-    drag('pointerup', 3.5);
-    await wait(200);
-    await measure('seek',1,4.7);
+    await measure('seek',1,3.5,()=>drag('pointerup', 3.5));
     seekTo(5.5);
     for (let i=0; i<80 && playhead>1; i++) await wait(20);
     check(playhead<0.5 && playing, 'loop did not return to start');
     await wait(200);
-    await measure('loop',0,playhead+1);
+    await measure('loop',0,playhead);
     toggle();
     seekTo(0.5);
     await wait(150);
-    await activeV.play();
-    await measure('mediaKey',0,1.5);
+    await measure('mediaKey',0,.5,()=>activeV.play());
     activeV.pause();
     await wait(100);
     check(!playing && $('#play').textContent==='▶', 'mediaKey pause did not sync');
