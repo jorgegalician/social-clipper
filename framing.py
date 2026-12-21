@@ -3,7 +3,7 @@ from itertools import groupby
 from pathlib import Path
 from media_tools import media_tool
 from statistics import median, pstdev
-import json, math, os, subprocess, tempfile
+import json, math, os, subprocess, tempfile, time
 
 def coverage(rows, centers, frames, fps, sample_rate=10.0):
     """Use the occupied seat when the opposite crop has no face for over 1.2 seconds."""
@@ -446,20 +446,45 @@ def _valid_motion_cache(obj):
         return True
     return False
 
-def panel_changes(video):
+def panel_changes(video, duration=0.0):
     """Count changed luma samples per half of the 30 Hz preview, ignoring codec noise."""
     # Transpose so each panel is contiguous. tblend omits the first frame.
-    raw = subprocess.check_output([
+    cmd = [
         media_tool('ffmpeg'), '-nostdin', '-v', 'error', '-i', str(video),
         '-an', '-vf', 'scale=160:90,format=gray,tblend=all_mode=difference,transpose=clock',
-        '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], timeout=90)
+        '-fps_mode', 'passthrough', '-f', 'rawvideo', '-']
     panel = 80 * 90
+    frame_bytes = panel * 2
     changed = bytes(int(x >= 8) for x in range(256))
     # Leave a gutter for seam bleed from scaling and compression.
     margin = 8 * 90
-    counts = [raw[i+margin:i+panel-margin].translate(changed).count(1)
-              for i in range(0, len(raw), panel)]
-    return [(0,0), *zip(counts[::2],counts[1::2])]
+    timeout = max(90.0, float(duration) * 1.5)
+    deadline = time.monotonic() + timeout
+    pairs = [(0, 0)]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
+        try:
+            while True:
+                buf = proc.stdout.read(frame_bytes)
+                if len(buf) < frame_bytes:
+                    break
+                pairs.append((
+                    buf[margin:panel-margin].translate(changed).count(1),
+                    buf[panel+margin:frame_bytes-margin].translate(changed).count(1),
+                ))
+                if time.monotonic() > deadline:
+                    proc.kill()
+                    proc.wait()
+                    raise subprocess.TimeoutExpired(cmd, timeout)
+            rem = max(1.0, deadline - time.monotonic())
+            ret = proc.wait(timeout=rem)
+            if ret != 0:
+                raise subprocess.CalledProcessError(ret, cmd)
+        except Exception:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            raise
+    return pairs
 
 
 def align_panel_cuts(plan, video, frames, fps):
@@ -469,7 +494,7 @@ def align_panel_cuts(plan, video, frames, fps):
     if len(plan['shots']) < 2 and len(plan['splitShots']) < 2:
         return
     try:
-        changes = panel_changes(video)
+        changes = panel_changes(video, frames / fps if fps else 0.0)
     except (OSError, subprocess.SubprocessError):
         return  # Keep the face and audio suggestions if the optional pass fails.
 
@@ -528,7 +553,8 @@ def analyze(video, d):
             parsed = None
     if parsed is None:
         helper = Path(__file__).with_name('faces')
-        raw = subprocess.check_output([str(helper), str(video)], timeout=240)
+        dur = d['frames'] / d['fps'] if d.get('frames') and d.get('fps') else 0.0
+        raw = subprocess.check_output([str(helper), str(video)], timeout=max(240, round(dur * 2)))
         parsed = json.loads(raw)
         if not _valid_motion_cache(parsed):
             raise ValueError('Invalid motion analysis output.')

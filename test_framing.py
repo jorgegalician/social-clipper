@@ -1,7 +1,7 @@
 import json, tempfile, unittest
 from pathlib import Path
 from unittest import mock
-from framing import align_panel_cuts, analyze, detect
+from framing import align_panel_cuts, analyze, detect, panel_changes
 
 def samples(sides):
     return [[[x,.02+(.04 if i%2 and j==s else 0),.12,.1]
@@ -126,3 +126,29 @@ class FramingTests(unittest.TestCase):
                 self.assertEqual(run.call_count,1)
                 self.assertEqual(plan['shots'],[[0,0]])
                 self.assertEqual(json.loads(cache.read_text())['rate'],15.0)
+
+    def test_long_clip_scales_analyze_timeout_and_streams_panel_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            video = Path(folder) / 'long.mp4'
+            video.write_bytes(b'fake')
+            payload = json.dumps({'rate': 15.0, 'faces': samples([0]*30), 'audio': []}).encode()
+            with mock.patch('framing.subprocess.check_output', return_value=payload) as run:
+                analyze(video, {'frames': 25 * 60 * 30, 'fps': 30.0, 'words': [[0, 2, 'Hola']]})
+            self.assertGreaterEqual(run.call_args.kwargs['timeout'], 3000)
+
+        panel = 80 * 90
+        frame1 = bytes([20]) * panel + bytes([0]) * panel
+        frame2 = bytes([0]) * panel + bytes([20]) * panel
+        import io
+        class FakeProc:
+            def __init__(self, data):
+                self.stdout = io.BytesIO(data)
+                self.returncode = 0
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def poll(self): return self.returncode
+            def wait(self, timeout=None): return self.returncode
+            def kill(self): pass
+        with mock.patch('framing.subprocess.Popen', return_value=FakeProc(frame1 + frame2)):
+            pairs = panel_changes('preview.mp4', duration=1500.0)
+        self.assertEqual(pairs, [(0, 0), (64 * 90, 0), (0, 64 * 90)])

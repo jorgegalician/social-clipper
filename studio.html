@@ -636,7 +636,10 @@ function shortPath(p){
  const m=p.match(/^\/Users\/[^/]+(\/.*)?$/);
  return m?'~'+(m[1]||''):p
 }
-const fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+const fmt=t=>{
+ const s=Math.max(0,Math.floor(t)),h=Math.floor(s/3600),m=Math.floor((s%3600)/60),sec=String(s%60).padStart(2,'0');
+ return h?`${h}:${String(m).padStart(2,'0')}:${sec}`:`${m}:${sec}`;
+};
 function setStatusText(msg,bad=false){$('#status').textContent=msg;$('#status').className=bad?'error':'';if(!bad)$('#loadingText').textContent=msg}
 function statusKey(key,vars=null,bad=false){lastStatus={key,vars,text:null,bad};setStatusText(tr(key,vars),bad)}
 function status(msg,bad=false){lastStatus={key:null,vars:null,text:msg,bad};setStatusText(msg,bad)}
@@ -2487,10 +2490,12 @@ function renderInspector(){
   box.append(nudge)
  }
 }
+function maxTimelineZoom(){return Math.max(8,Math.min(256,Math.ceil(clipDur()/15)))}
 function renderRuler(force=false){
  if(!d)return;
  const dur=clipDur();
- const stepS=dur/tlZoom>45?10:dur/tlZoom>20?5:dur/tlZoom>8?2:dur/tlZoom>3?1:0.5;
+ const vis=dur/tlZoom;
+ const stepS=vis>3600?600:vis>1800?300:vis>900?120:vis>360?60:vis>180?30:vis>90?15:vis>45?10:vis>20?5:vis>8?2:vis>3?1:0.5;
  if(!force&&stepS===lastRulerStep)return;
  lastRulerStep=stepS;
  const ruler=$('#tlRuler');ruler.replaceChildren();
@@ -2503,8 +2508,8 @@ function renderRuler(force=false){
 }
 function setTimelineZoom(nextZoom,anchorClientX=null){
  if(!d)return;
- const scroll=$('#tlScroll'),track=$('#tlTrack');
- const clamped=Math.max(1,Math.min(8,nextZoom));
+ const scroll=$('#tlScroll'),track=$('#tlTrack'),maxZ=maxTimelineZoom();
+ const clamped=Math.max(1,Math.min(maxZ,nextZoom));
  const rect=scroll.getBoundingClientRect();
  const viewX=anchorClientX!==null?(anchorClientX-rect.left):(rect.width*(playhead/clipDur()));
  const oldW=Math.max(1,track.offsetWidth);
@@ -2514,7 +2519,7 @@ function setTimelineZoom(nextZoom,anchorClientX=null){
  renderRuler(false);
  const newW=track.offsetWidth;
  scroll.scrollLeft=Math.max(0,frac*newW-viewX);
- $('#less').disabled=tlZoom<=1;$('#more').disabled=tlZoom>=8;
+ $('#less').disabled=tlZoom<=1;$('#more').disabled=tlZoom>=maxZ;
  updatePlayheadUI()
 }
 function renderShots(){
@@ -3086,7 +3091,7 @@ async function load(action="load",uid=null){
   $('#footage').width=540;$('#footage').height=Math.round(540*d.h/d.w);
   pendingSeekT=null;
   const dur=clipDur();
-  playhead=0;
+  playhead=0;tlZoom=1;lastRulerStep=0;$('#less').disabled=true;$('#more').disabled=false;$('#tlScroll').scrollLeft=0;
   const uri='file://'+d.video.split('/').map(encodeURIComponent).join('/');
   activeV.onloadeddata=()=>redraw(true);
   activeV.onseeked=onVideoSeeked;

@@ -151,7 +151,8 @@ def export(b,d):
         b.require(p.GetCurrentTimeline().GetUniqueId()==t.GetUniqueId(),'Return to the Reel and try again.')
         keep_folder=True
         result=p.RenderWithQuickExport(preset,info)
-        deadline=time.monotonic()+1800
+        dur=d['frames']/d['fps'] if d.get('frames') and d.get('fps') else 0.0
+        deadline=time.monotonic()+max(1800.0,dur*4.0)
         while isinstance(result,dict) and result.get('JobStatus')=='Rendering' and time.monotonic()<deadline:
             time.sleep(.5)
             result=p.GetRenderWithQuickExportStatus()

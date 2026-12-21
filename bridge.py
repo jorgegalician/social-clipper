@@ -23,7 +23,6 @@ ES={
     'Keep both marks inside one continuous camera clip.':'Mantén ambas marcas dentro de un único clip continuo.',
     'Choose a video file with embedded audio.':'Elige un archivo de vídeo con audio integrado.',
     'Resolve could not locate the original file.':'Resolve no pudo encontrar el archivo original.',
-    'Set I and O up to three minutes apart.':'Marca I y O con un máximo de tres minutos de duración.',
     'Use a normal-speed clip.':'Usa un clip a velocidad normal.',
     'Open a vertical Reel or mark an episode section with I and O.':'Abre un Reel vertical o marca un tramo del episodio con I y O.',
     'Could not create an analysis bin.':'No se pudo crear la carpeta de análisis.',
@@ -181,7 +180,7 @@ def describe(marked=None):
     path=source.GetClipProperty('File Path')
     require(path and Path(path).is_file(),'Resolve could not locate the original file.')
     frames=int(right-left)
-    require(0<frames<=fps*180,'Set I and O up to three minutes apart.')
+    require(frames>0,'Set the Out point after the In point.')
     sfps=parse_fps(source.GetClipProperty('FPS'))
     require(abs((v.GetSourceEndFrame()-v.GetSourceStartFrame())/sfps-v.GetDuration()/fps)<.16,'Use a normal-speed clip.')
     start=round(v.GetSourceStartFrame()+(left-v.GetStart())*sfps/fps)
@@ -209,7 +208,13 @@ def transcribe(video):
         clip=items[0]
         pool.SetCurrentFolder(original)
         require(clip.TranscribeAudio(True),'Resolve could not start transcription. Check the speech model in Extras Download Manager.')
-        for _ in range(180):
+        dur=0.0
+        try: dur=int(clip.GetClipProperty('Frames'))/parse_fps(clip.GetClipProperty('FPS'))
+        except (TypeError,ValueError):
+            try: dur=stamp(str(clip.GetClipProperty('Duration')))
+            except (TypeError,ValueError): dur=0.0
+        polls=max(180,int(math.ceil(max(0.0,dur))))
+        for _ in range(polls):
             time.sleep(2)
             result=clip.GetTranscription()
             if result and result.get('segments'):

@@ -467,6 +467,27 @@ class BridgeTests(unittest.TestCase):
                 res3 = bridge.apply(dict(cur, timelineName='   ', style='Headline', cuts=[]))
                 self.assertEqual(res3['name'], 'SC 2026-12-21 20-38-28 2')
 
+    def test_describe_allows_clips_longer_than_three_minutes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            src = root / 'long.mov'
+            src.write_bytes(b'src')
+            frames = 25 * 60 * 30  # 25 minutes at 30 fps
+            media = FakeMediaItem(src, fps=30.0, res='1920x1080')
+            for marked, w, h, marks in (
+                (True, 1920, 1080, {'video': {'in': 0, 'out': frames - 1}}),
+                (False, 1080, 1920, {}),
+            ):
+                with self.subTest(marked=marked):
+                    tl = FakeTimeline('long', 'Long', fps='30', w=w, h=h, marks=marks,
+                                      clips=[FakeClip(0, frames, 0, frames, media)])
+                    proj = FakeProject([tl])
+                    with mock.patch.object(bridge, 'p', proj, create=True), \
+                         mock.patch.object(bridge, 't', tl, create=True):
+                        cur = bridge.describe(marked=marked)
+                    self.assertEqual(cur['frames'], frames)
+                    self.assertEqual(cur['fps'], 30.0)
+
 
 if __name__ == '__main__':
     unittest.main()

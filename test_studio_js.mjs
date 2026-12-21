@@ -128,7 +128,10 @@ assert.notEqual(runnable, scriptSrc, 'Expected trailing init() to be stripped');
 vm.runInNewContext(runnable + `
 ;globalThis.__test = {
   STRINGS,
+  fmt,
   group,
+  maxTimelineZoom, renderRuler, setTimelineZoom,
+  tlZoomState: () => ({ tlZoom, lastRulerStep }),
   sanitizeShots,
   applyCoverage,
   autoShotsFor, restoredShots, restoreFit, safeZone, restoreLayouts, initPeople, splitLabel, modeLabel, edits,
@@ -590,5 +593,25 @@ api.exportState();
 assert.equal(documentStub.querySelector('#nameField').hidden, true);
 assert.equal(documentStub.querySelector('#videoFields').hidden, true);
 api.showDelivery(false);
+
+// Long clips format hours cleanly, scale max zoom, and keep ruler ticks sparse.
+assert.equal(api.fmt(0), '0:00');
+assert.equal(api.fmt(125), '2:05');
+assert.equal(api.fmt(1200), '20:00');
+assert.equal(api.fmt(3661), '1:01:01');
+api.setState({ d: { ...reframeClip, frames: 20 * 60 * 30, fps: 30 } });
+assert.equal(api.maxTimelineZoom(), 80);
+api.setTimelineZoom(1);
+api.renderRuler(true);
+assert.equal(api.tlZoomState().lastRulerStep, 120);
+api.setTimelineZoom(64);
+assert.equal(api.tlZoomState().tlZoom, 64);
+assert.equal(documentStub.querySelector('#more').disabled, false);
+api.setTimelineZoom(100);
+assert.equal(api.tlZoomState().tlZoom, 80);
+assert.equal(documentStub.querySelector('#more').disabled, true);
+api.setState({ d: { ...reframeClip, frames: 180, fps: 30 } });
+assert.equal(api.maxTimelineZoom(), 8);
+api.setTimelineZoom(1);
 
 console.log('studio.html JS logic tests OK');
