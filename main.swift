@@ -78,7 +78,8 @@ func buildMenu(lang: String) {
     let items: [(String, [(String, String, String)])] = [
         ("Social Clipper", [(isEs ? "Salir de Social Clipper" : "Quit Social Clipper", "q", "terminate:")]),
         (isEs ? "Edición" : "Edit", [
-            (isEs ? "Deshacer" : "Undo", "z", "undo:"),
+            (isEs ? "Deshacer" : "Undo", "z", "undoClip:"),
+            (isEs ? "Rehacer" : "Redo", "z", "redoClip:"),
             (isEs ? "Cortar" : "Cut", "x", "cut:"),
             (isEs ? "Copiar" : "Copy", "c", "copy:"),
             (isEs ? "Pegar" : "Paste", "v", "paste:"),
@@ -98,7 +99,9 @@ func buildMenu(lang: String) {
         }
         #endif
         for (name, key, sel) in commands {
-            sub.addItem(withTitle: name, action: Selector(sel), keyEquivalent: key)
+            let item = sub.addItem(withTitle: name, action: Selector(sel), keyEquivalent: key)
+            if sel == "redoClip:" { item.keyEquivalentModifierMask = [.command, .shift] }
+            if key == "z" { item.target = app.delegate }
         }
         menu.addItem(withTitle: label, action: nil, keyEquivalent: "").submenu = sub
     }
@@ -151,6 +154,9 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
     var meta=Dict(), encoder:Process?, pipe:Pipe?, count=0
     var movie=root
     var latest:URL?
+
+    @objc func undoClip(_ sender: Any) { web?.evaluateJavaScript("historyCommand(false)") }
+    @objc func redoClip(_ sender: Any) { web?.evaluateJavaScript("historyCommand(true)") }
 
     func configPayload() -> Dict {
         let cfg = readStoredConfig()

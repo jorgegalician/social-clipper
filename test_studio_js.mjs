@@ -255,6 +255,31 @@ assert.equal(documentStub.querySelector('#clock').textContent, '0:00 / 0:05', 'L
 assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer spinner should hide after load finishes');
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Workspace loading overlay should hide after load finishes');
 
+// A pending text edit is undoable before its autosave fires. Replaying a
+// checkpoint must persist it without creating another entry.
+const undo = documentStub.querySelector('#undo'), redo = documentStub.querySelector('#redo');
+assert.ok(undo.disabled && redo.disabled);
+const originalText = api.edits().groups[0].text;
+for (const text of ['He', 'Hello']) {
+  api.edits().groups[0].text = text;
+  api.scheduleSave();
+}
+undo.onclick();
+assert.equal(sentMessages.at(-1).edits.groups[0].text, originalText);
+assert.ok(undo.disabled && !redo.disabled);
+redo.onclick();
+assert.equal(api.edits().groups[0].text, 'Hello');
+assert.ok(!undo.disabled && redo.disabled);
+documentStub.querySelector('#singleShot').onclick();
+assert.equal(api.edits().singleShot, true);
+undo.onclick();
+assert.equal(api.edits().singleShot, false);
+assert.equal(api.edits().groups[0].text, 'Hello');
+undo.onclick();
+assert.equal(api.edits().groups[0].text, originalText);
+await api.load('load', 'tlB');
+assert.ok(undo.disabled && redo.disabled);
+
 for (const [saved,fit,platform] of [[undefined,false,'reels'],[{v:3},false,'reels'],
   [{fitCaptions:false,platform:'tiktok'},false,'tiktok'],[{fitCaptions:true,platform:'unknown'},false,'reels']]) {
   api.restoreFit(saved);

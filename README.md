@@ -4,6 +4,10 @@ Turn a marked section of a DaVinci Resolve interview into a vertical Reel. Revie
 
 [Download Social Clipper for Mac](https://github.com/jorgegalician/social-clipper/releases/latest) · [Installation and Resolve setup](#using-the-mac-app)
 
+### Undo and redo
+
+Use the arrows beside the app name or press **⌘Z** and **⇧⌘Z** to undo and redo clip edits. In a text field the shortcuts edit the text. The arrows always apply to the clip. Social Clipper remembers up to 100 changes until you reload or switch clips. Making a new edit clears redo. Undo updates the draft and leaves previous exports untouched.
+
 ### Add captions to one continuous shot
 
 Choose **Edit → Single shot**. A 9:16 selfie fills a 9:16 Reel at 100%. For a wider source, drag the crop on the original image or pan the paused preview. Adjust **Zoom** to crop more tightly. **Reset framing** returns to the centered view at 100%. The same framing applies from start to finish. Use **Styles** and **Transcript** as usual. **Multiple shots** brings back your previous speaker choices and cuts. Both setups are saved with the clip.
@@ -151,6 +155,7 @@ The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts 
 
 | Area | Default checks in `bash verify.sh` | Limits or additional checks |
 |---|---|---|
+| Undo and redo | Draft saves, pending transcript edits, shot mode, reload, cut buttons, preview pixels and redo after branching | Physical Mac keyboard shortcuts and native menu routing require a separate check |
 | Distribution | Version selection, feed identity, checkout and draft guards, incomplete verification rejection, updater linking and bundle signing | `./publish.sh --dry-run patch` tests local signing and packaging. Publication checks live downloads. Gatekeeper and an installed upgrade need separate tests |
 | Bundled runtime | Build and verify a temporary app, check Python search paths, encode the preview and run FFprobe with system-only PATH, use bundled FFmpeg for the caption overlay | Requires the build tools above. Clean-machine installation, first-launch menu setup and live Resolve integration need separate checks |
 | Preview audio | Decoded AAC levels at both ends of a 500 Hz tone cut at peak amplitude, with zero, short and long seeks. Checks attenuation through 15 ms, full level after the 35 ms cubic fade-in and the 5 ms fade-out | Preview only. Resolve uses the source audio |

@@ -177,6 +177,16 @@ async function verifyEditor(check, wait, report) {
   check(shots.length===3,'remove cut');
   $('#split').click();
   check(shots.length===4,'button cut');
+  $('#undo').click();
+  check(shots.length===3 && !$('#redo').disabled,'undo button cut');
+  checkShot(check,'left');
+  $('#redo').click();
+  check(shots.length===4 && $('#redo').disabled,'redo button cut');
+  checkShot(check,'right');
+  historyCommand(false);
+  check(shots.length===3,'undo menu command');
+  $('#split').click();
+  check(shots.length===4 && $('#redo').disabled,'new edit clears redo');
   $('#reset').click();
   const handle=$('.tl-handle'), rect=$('#tlTrack').getBoundingClientRect();
   handle.setPointerCapture=()=>{};
