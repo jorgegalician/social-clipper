@@ -504,7 +504,6 @@ const STRINGS={
   applyCopy:'Apply to copy',createReel:'Save new timeline',plusExport:' + export',
   connecting:'Connecting to Resolve…',
   loading:'Reading the clip, transcribing speech and locating speakers…',
-  readyMarked:'New 9:16 timeline · Original camera audio',
   readyReel:'Review your captions and framing before applying.',
   fromTime:'From {time} · ',
   introHtml:'<h2>Make a Reel</h2>Click your episode timeline in Resolve. Press <b>I</b> where the clip starts and <b>O</b> where it ends. Then click <b>Load I/O</b> here.',
@@ -578,7 +577,6 @@ const STRINGS={
   applyCopy:'Aplicar en copia',createReel:'Guardar nueva línea de tiempo',plusExport:' + exportar',
   connecting:'Conectando con Resolve…',
   loading:'Leyendo el clip, transcribiendo el audio y localizando a los participantes…',
-  readyMarked:'Nueva línea 9:16 · Audio original de cámara',
   readyReel:'Revisa los subtítulos y el encuadre antes de aplicar.',
   fromTime:'Desde {time} · ',
   introHtml:'<h2>Crear un Reel</h2>Haz clic en la línea de tiempo de tu episodio en Resolve. Pulsa <b>I</b> donde empieza el clip y <b>O</b> donde termina. Luego pulsa <b>Cargar I/O</b> aquí.',
@@ -3083,7 +3081,7 @@ async function load(action="load",uid=null){
   activeV.src=uri;
   $('#clock').textContent=fmt(playhead)+' / '+fmt(dur);
   transcript();renderShots();tab(false,true);redraw()
-  statusKey(d.marked?'readyMarked':'readyReel')
+  if(d.marked)status('');else statusKey('readyReel')
  }catch(e){d=null;$('#guideBar').hidden=true;$('#reframeBadge').hidden=true;renderGuides();lastScreenSig=null;lastFootageSig=null;activeV.removeAttribute('src');activeV.load();for(const el of [screenCanvas,$('#footage')])el.getContext('2d').clearRect(0,0,el.width,el.height);$('#title').textContent='';$('#intro').hidden=false;$('#dockSplitter').hidden=true;$('#timelineDock').hidden=true;for(let id of ['nav','#people','#filters','#gallery','#lines','#hint','#framing','.options'])$(id).hidden=true;status(String(e),true)}finally{lock(false);$('main').inert=!d;$('#timelineDock').inert=!d}
 }
 $('#reload').onclick=()=>load();$('#marks').onclick=()=>load('marks');
