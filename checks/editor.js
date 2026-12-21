@@ -46,6 +46,16 @@ async function verifyEditor(check, wait, report) {
   check(!$('#refresh'),'removed redundant refresh button');
   check(getComputedStyle($('#source')).webkitAppearance==='none'||getComputedStyle($('#source')).appearance==='none','styled dropdowns');
   check(follow && !$('#follow'),'automatic speaker tracking');
+  // An existing vertical Reel shows its Resolve framing until another is chosen.
+  d.marked=false;d.framing=[.7,1,.5];follow=false;redraw(true);
+  const originalBlocks=[...document.querySelectorAll('.tl-clip strong')].map(x=>x.textContent);
+  check(originalBlocks.length===1 && originalBlocks[0]===tr('originalFraming') && $('#split').disabled,'original framing block');
+  await jump(.5,'right');
+  check(cuts().length===0 && cuts(true)[0][1]===.7,'original framing cuts');
+  $('#shotInspector .useAutoCuts').click();
+  check(follow && document.querySelectorAll('.tl-clip').length===3 && !$('#split').disabled,'automatic cuts replace original framing');
+  checkShot(check,'left');
+  d.marked=true;delete d.framing;
   await jump(1,'left');
   for(const [side,mode] of ['left','right','split'].entries()){
     $('.mode-pills .m-'+side).click();

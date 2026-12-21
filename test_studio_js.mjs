@@ -83,6 +83,7 @@ let nextRafId = 1;
 let nowMs = 0;
 
 const sentMessages = [];
+let loadExtra = {};
 const ctx = {
   document: documentStub,
   window: {
@@ -101,7 +102,7 @@ const ctx = {
                 id: ['p1', 'tlB'], key: 'keyB', name: 'Clip B', marked: false, frames: 120, fps: 24,
                 w: 1080, h: 1920, pan: 0, centers: [0.31, 0.69], faceY: [0.25, 0.29],
                 shots: [[0, 0]], splitShots: [[0, 0]], coverage: [],
-                words: [[0.0, 1.0, 'Hola']], video: '/tmp/preview-v2.mp4',
+                words: [[0.0, 1.0, 'Hola']], video: '/tmp/preview-v2.mp4', ...loadExtra,
               });
             }
             return Promise.resolve(true);
@@ -143,7 +144,7 @@ vm.runInNewContext(runnable + `
   playFrom, pausePlayer, tick, renderShots,
   playbackState: () => ({ playing, playhead, selectedShot }),
   scheduleSave,
-  load,
+  load, apply,
   lock,
   setProgress,
   defaultOutputName,
@@ -242,7 +243,7 @@ assert.deepEqual(plain(api.applyCoverage([[0, 0], [10, 1], [14, 0]], [[100, 180,
 sentMessages.length = 0;
 api.setState({
   d: { id: ['p1', 'tlA'], key: 'keyA', marked: false, frames: 120, fps: 24, w: 1080, h: 1920, pan: 0, centers: [0.31, 0.69] },
-  shots: [[0, 0]],
+  shots: [[0, 0]], follow: true,
 });
 api.scheduleSave();
 await api.load('load', 'tlB');
@@ -259,6 +260,41 @@ assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Worksp
 // checkpoint must persist it without creating another entry.
 const undo = documentStub.querySelector('#undo'), redo = documentStub.querySelector('#redo');
 assert.ok(undo.disabled && redo.disabled);
+// An existing vertical Reel without a draft keeps its Resolve framing. Drafts
+// remember that choice, and choosing automatic cuts replaces it until undone.
+assert.equal(api.edits().follow, false);
+assert.deepEqual(plain(api.cuts()), []);
+assert.deepEqual(plain(api.cuts(true)), [[0, .5]]);
+assert.equal(documentStub.querySelector('#split').disabled, true);
+documentStub.querySelector('#fullSplitBtn').onclick();
+assert.equal(api.cuts()[0][1], 'split');
+documentStub.querySelector('#fullSplitBtn').onclick();
+assert.deepEqual(plain(api.cuts()), [], 'Leaving full split must return to the original framing');
+documentStub.querySelector('#reset').onclick();
+assert.deepEqual(plain(api.cuts()), [[0, .31]]);
+undo.onclick();
+assert.deepEqual(plain(api.cuts()), []);
+for (const [extra, follow, exported] of [
+  [{ marked: true }, true, [[0, .31]]],
+  [{ saved: { v: 5, follow: true, shots: [[0, 1]] } }, true, [[0, .69]]],
+  [{ saved: { v: 5, follow: false, shots: [[0, 1]] } }, false, []],
+  [{ framing: [.4, 1.5, .45] }, false, []],
+]) {
+  loadExtra = extra;
+  await api.load('load', 'tlB');
+  assert.equal(api.edits().follow, follow);
+  assert.deepEqual(plain(api.cuts()), exported);
+}
+assert.deepEqual(plain(api.cuts(true)), [[0, .4, 1.5, .45]], 'Video export must use the Reel position and zoom');
+// Framing that cannot be reproduced locally must not be exported wrongly.
+loadExtra = { framing: null };
+await api.load('load', 'tlB');
+sentMessages.length = 0;
+await api.apply(false, true);
+assert.equal(sentMessages.length, 0);
+assert.equal(documentStub.querySelector('#status').className, 'error');
+loadExtra = {};
+await api.load('load', 'tlB');
 const originalText = api.edits().groups[0].text;
 for (const text of ['He', 'Hello']) {
   api.edits().groups[0].text = text;

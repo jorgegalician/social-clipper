@@ -1,10 +1,20 @@
 """Local-only Resolve Quick Export and output verification."""
-import errno,json,re,shutil,subprocess,time,tempfile,os
+import json,re,shutil,subprocess,time,tempfile,os
+from fractions import Fraction
 from pathlib import Path
 from media_tools import media_tool
 
 PRESETS={'h264':'H.264 Master','hevc':'H.265 Master','prores':'ProRes 422 HQ'}
 DEFAULT_EXPORT_DIR=Path.home()/'Desktop'
+MEDIA_ERROR='Could not process the video. Check the source file and free disk space.'
+REC709='setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709'
+
+def exact_rate(fps):
+    """Resolve rounds NTSC rates. Rounded rates make later seeks skip a frame."""
+    nominal=round(fps*1.001)
+    if abs(fps-round(fps))>.01 and abs(fps-nominal/1.001)<.005:
+        return Fraction(nominal*1000,1001)
+    return Fraction(str(fps))
 
 def default_name(now=None):
     t=time.localtime(now) if now is not None else time.localtime()
@@ -101,8 +111,8 @@ def publish(src,dest,tr=lambda s:s):
             return output
         except FileExistsError:
             continue
-        except OSError as err:
-            if err.errno!=errno.EXDEV:raise
+        except OSError:
+            # Another volume, or a filesystem without hard links such as exFAT.
             try:
                 fd=os.open(output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o644)
             except FileExistsError:
@@ -165,8 +175,10 @@ def export(b,d):
         ext='.mov' if codec=='prores' else '.mp4'
         if src.suffix.lower()!=ext:
             target=folder/('Ready'+ext)
-            subprocess.run([media_tool('ffmpeg'),'-nostdin','-v','error','-i',str(src),'-map','0:v:0','-map','0:a:0',
-                            '-c:v','copy','-c:a','aac','-b:a','192k','-movflags','+faststart',str(target)],check=True)
+            try:
+                subprocess.run([media_tool('ffmpeg'),'-nostdin','-v','error','-i',str(src),'-map','0:v:0','-map','0:a:0',
+                                '-c:v','copy','-c:a','aac','-b:a','192k','-movflags','+faststart',str(target)],check=True)
+            except subprocess.CalledProcessError:raise ValueError(tr(MEDIA_ERROR))
             verify(target,d,codec,tr)
             src.unlink()
             src=target
@@ -201,6 +213,27 @@ def shot_filter(cut, w, h):
     return 'split[a][b];' + ';'.join(panels) + ';[aout][bout]vstack'
 
 
+def color_filters(path):
+    """Return input tagging and Rec.709 conversion filters for a camera file."""
+    raw = subprocess.check_output([media_tool('ffprobe'),'-v','error','-select_streams','v:0','-show_entries',
+                                   'stream=pix_fmt,color_space,color_transfer,color_primaries','-of','json',str(path)])
+    info = (json.loads(raw).get('streams') or [{}])[0]
+    def tag(key):
+        value = info.get(key)
+        return None if value in (None, 'unknown', 'reserved') else value
+    before = []
+    if not tag('color_space') and str(info.get('pix_fmt')).startswith(('yuv','nv','p0','p2')):
+        before.append('colorspace=bt709')  # Otherwise FFmpeg assumes SD coefficients.
+    convert = 'scale=out_color_matrix=bt709:out_range=tv'
+    hdr = tag('color_transfer') in ('arib-std-b67','smpte2084')
+    if hdr or tag('color_primaries') in ('bt2020','smpte431','smpte432'):
+        if not tag('color_transfer'): before.append('color_trc=bt709')
+        if not tag('color_primaries'): before.append('color_primaries=bt2020')
+        convert += ':out_primaries=bt709:out_transfer=bt709'
+        if hdr: convert += ':intent=perceptual'  # Roll off highlights instead of clipping them.
+    return ('setparams='+':'.join(before)+',' if before else ''), f',{convert},{REC709}'
+
+
 def local_export(meta, cuts, movie, options, tr=lambda s:s):
     """Export the current edit without creating or changing any Resolve timeline."""
     codec = options.get('codec')
@@ -210,10 +243,13 @@ def local_export(meta, cuts, movie, options, tr=lambda s:s):
     dest = resolve_export_dir(options.get('exportDir'))
     name = sanitize_filename(options.get('filename'))
     w, h, fps, frames = (meta[k] for k in ('w','h','fps','frames'))
-    cadence = {23.976:'24000/1001',29.97:'30000/1001',59.94:'60000/1001'}.get(fps,str(fps))
+    exact = exact_rate(fps)
+    cadence = str(exact)
     source, offset = meta['path'], meta['offset']
     ffmpeg = [media_tool('ffmpeg'),'-nostdin','-v','error']
     ext = '.mov' if codec == 'prores' else '.mp4'
+    try: tag_input, to_rec709 = color_filters(source)
+    except (subprocess.CalledProcessError, ValueError): raise ValueError(tr(MEDIA_ERROR))
     with tempfile.TemporaryDirectory(dir=dest, prefix='.SocialClipper-') as tmp:
         target = Path(tmp)/('video'+ext)
         # One encoder and continuous audio across cuts. Decode each interval on
@@ -221,10 +257,11 @@ def local_export(meta, cuts, movie, options, tr=lambda s:s):
         cmd = ffmpeg + ['-f','rawvideo','-pixel_format','yuv444p10le','-video_size',f'{w}x{h}',
                         '-framerate',cadence,'-i','pipe:0','-ss',str(offset),'-i',source]
         if movie:
-            cmd += ['-i',str(movie),'-filter_complex',f'[2:v]scale={w}:{h}[fg];[0:v][fg]overlay=format=auto[out]','-map','[out]']
+            cmd += ['-i',str(movie),'-filter_complex',
+                    f'[0:v]{REC709}[bg];[2:v]scale={w}:{h},{REC709}[fg];[bg][fg]overlay=format=auto,{REC709}[out]','-map','[out]']
         else:
-            cmd += ['-map','0:v']
-        cmd += ['-map','1:a:0','-af','apad','-t',str(frames/fps)]
+            cmd += ['-map','0:v','-vf',REC709]
+        cmd += ['-map','1:a:0','-af','apad','-t',str(float(frames/exact))]
         if codec == 'prores':
             cmd += ['-c:v','prores_ks','-profile:v','3','-pix_fmt','yuv422p10le','-c:a','pcm_s16le']
         else:
@@ -237,14 +274,19 @@ def local_export(meta, cuts, movie, options, tr=lambda s:s):
             try:
                 for cut, end in zip(cuts, [c[0] for c in cuts[1:]]+[frames]):
                     start = cut[0]
-                    graph = f'fps={cadence},' + shot_filter(cut,w,h)
-                    subprocess.run(ffmpeg+['-ss',str(offset+start/fps),'-i',source,'-an','-vf',graph,
+                    # An odd crop offset in subsampled video corrupts chroma in FFmpeg's scaler.
+                    graph = f'{tag_input}fps={cadence},format=yuv444p10le,' + shot_filter(cut,w,h) + to_rec709
+                    # Aim just before the frame so timestamp rounding cannot skip it.
+                    seek = max(0, offset+float(start/exact)-.001)
+                    subprocess.run(ffmpeg+['-ss',f'{seek:.6f}','-i',source,'-an','-vf',graph,
                                            '-frames:v',str(end-start),'-pix_fmt','yuv444p10le','-f','rawvideo','pipe:1'],
                                    stdout=encoder.stdin,check=True)
+            except subprocess.CalledProcessError:
+                raise ValueError(tr(MEDIA_ERROR))
             finally:
                 encoder.stdin.close()
         if encoder.returncode:
-            raise ValueError(tr('Check the exported resolution, audio and duration in ')+str(target))
+            raise ValueError(tr(MEDIA_ERROR))
         verify(target,meta,codec,tr)
         output = publish(target,dest/(name+ext),tr)
         return dict(file=str(output),name=output.name,dir=str(dest))

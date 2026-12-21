@@ -347,7 +347,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             let targetMovie=root.appendingPathComponent("Captions-\(id).mov")
             let rate=[23.976:"24000/1001",29.97:"30000/1001",59.94:"60000/1001"][fps] ?? String(fps)
             job.executableURL=resources.appendingPathComponent("runtime/bin/ffmpeg")
-            job.arguments=["-loglevel","error","-f","image2pipe","-framerate",rate,"-vcodec","png","-i","pipe:0","-vf","format=rgba,pad=\(w):\(h):0:\(h/4):color=black@0,format=yuva444p10le","-c:v","prores_ks","-profile:v","4","-alpha_bits","16","-vendor","apl0",targetMovie.path]
+            job.arguments=["-loglevel","error","-f","image2pipe","-framerate",rate,"-vcodec","png","-i","pipe:0","-vf","format=rgba,pad=\(w):\(h):0:\(h/4):color=black@0,scale=out_color_matrix=bt709:out_range=tv,format=yuva444p10le,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709","-c:v","prores_ks","-profile:v","4","-alpha_bits","16","-vendor","apl0",targetMovie.path]
             job.standardInput=input
             try job.run()
             encoderLock.lock()

@@ -76,7 +76,7 @@ Video preview loops automatically. Language follows macOS by default and can be 
 
 Click **Save or export…** in the footer to open the output dialog while keeping your active editing tab in view. Both **Save to new timeline** and **Export video** are checked by default, and your choices are remembered in `config.json`:
 
-- **Export video only** renders your current Social Clipper cuts and captions locally from the original camera media without creating or changing any Resolve timeline (Resolve timeline effects are not included).
+- **Export video only** renders your current Social Clipper cuts and captions locally from the original camera media without creating or changing any Resolve timeline (Resolve timeline effects are not included). Video is converted to Rec.709, including HLG and PQ sources.
 - **Save to new timeline only** creates a new vertical timeline in Resolve with your cuts and caption overlay, leaving the original timeline untouched.
 - **Both** creates the new vertical timeline in Resolve, saves the open Resolve project, and renders the file through Resolve Quick Export.
 
@@ -92,7 +92,7 @@ New Reels carry their applied transcript, style and framing settings in Resolve 
 4. Choose a style and review the transcript, or uncheck **Captions**. Click **Save or export…**, choose whether to save a new timeline, export video, or both, and confirm. Keep the same timeline and marks until the app finishes.
 5. Your new vertical timeline opens in Resolve. The first video track and audio are continuous. **SC · Framing** contains editable video cuts. **Social Clipper** contains the caption overlay. Save your project. To make another Reel, reopen the full episode and repeat.
 
-For an existing vertical Reel, clear the timeline marks and click **Load active**. Use **Apply to copy** to try another look. Previous generated tracks are disabled on the copy.
+For an existing vertical Reel, clear the timeline marks and click **Load active**. A Reel without Social Clipper edits keeps its framing from Resolve, shown as **Original framing** in **Edit**. Choose **Use automatic cuts**, **Single shot** or a framing to replace it. Choose **Save to new timeline** to put the changes on a copy. Previous generated caption tracks are disabled there. Generated framing tracks are disabled only when you choose new framing. The preview is approximate for rotated, cropped, letterboxed or otherwise complex framing, and exporting that video requires **Save to new timeline**.
 
 ## Scope
 
@@ -170,7 +170,8 @@ The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts 
 | Safe zones | Calibrated platform guides and stepped safe-area polygon, independent Safe area and Interface toggles, conditional platform selector, safe-area caption fitting off so captions stay centered across 32 styles and all positions/platforms, draft restore and transparent export gaps with guides visible | Synthetic footage. Calibrated from iPhone 16 Pro captures; other devices and expanded descriptions vary |
 | Editing and persistence | Transcript input, shortcut suppression, autosave and restart with restored transcript, shots and styling | Local draft only. Live check reads back Resolve metadata |
 | Reel creation | Save or export dialog defaults (both checked), editable output name defaulting to `SC YYYY-MM-DD HH-MM-SS` (shared by timelines and video exports, with collision suffixes), persisted checkbox state in `config.json`, busy state, visible progress without resizing the fill, cancel, retry, Swift PNG transport, 180-frame ProRes 4444 overlay, alpha and highlights, outgoing cut list | Default Resolve timeline operations use fixtures and Python doubles |
-| Export | Production `render.local_export` 180×320 FFmpeg composites in H.264, HEVC and ProRes HQ with scaled ProRes 4444 caption overlay, reversed split pair, decoded crop rows, caption pixels, tone frequencies and publication tests | Local file-only composites are verified here; live Resolve Quick Export is separate (`--resolve`) |
+| Export | Production `render.local_export` 180×320 FFmpeg composites in H.264, HEVC and ProRes HQ with scaled ProRes 4444 caption overlay, reversed split pair, decoded crop rows, caption pixels, tone frequencies and publication tests | Unit tests also cover every frame across cuts at fractional rates, Rec.709 conversion from full-range, HLG and PQ sources, odd crop offsets, caption colors, and volumes without hard links. HDR tone mapping is checked on flat gray only. Local file-only composites are verified here; live Resolve Quick Export is separate (`--resolve`) |
+| Existing vertical Reels | Original framing by default, saved choice, undo, position and zoom read from Resolve, unsupported framing refused for video-only export, and framing tracks kept on the copy | Uses Resolve doubles. Preview accuracy against a live Resolve Reel is unverified |
 | Resolve | Unit tests for marks, project identity, timeline creation and rollback | Live check imports media, loads marks, creates a reel and checks tracks and all three exported files |
 
 Keep this table current when adding features. For a new regression, add a failing example that observes the output affected by the bug, then demonstrate that the corrected build passes.

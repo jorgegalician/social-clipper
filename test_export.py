@@ -1,6 +1,6 @@
 from pathlib import Path
 from unittest import mock
-import errno,json,tempfile,unittest,render
+import errno,json,subprocess,tempfile,unittest,render
 
 class OutputTests(unittest.TestCase):
     def test_existing_file_is_preserved(self):
@@ -15,13 +15,14 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(original.read_bytes(),b'original')
             self.assertFalse(incoming.exists())
 
-    def test_cross_device_publish_preserves_existing(self):
-        with tempfile.TemporaryDirectory() as folder:
+    def test_publish_without_hard_links_preserves_existing(self):
+        for code in (errno.EXDEV,errno.ENOTSUP,errno.EPERM):
+         with self.subTest(code=code),  tempfile.TemporaryDirectory() as folder:
             original=Path(folder)/'clip.mp4'
             original.write_bytes(b'first')
             incoming=Path(folder)/'incoming.mp4'
             incoming.write_bytes(b'second')
-            def exdev(*_a,**_k): raise OSError(errno.EXDEV,'Cross-device link')
+            def exdev(*_a,**_k): raise OSError(code,'No hard links')
             with mock.patch('render.os.link',side_effect=exdev):
                 result=render.publish(incoming,original)
             self.assertEqual(result.name,'clip 2.mp4')
@@ -164,6 +165,83 @@ class OutputTests(unittest.TestCase):
                                       'fps':30.0,'w':1080,'h':1920,'codec':'h264','rate':0,
                                       'filename':'Clip','exportDir':str(out_dir)})
             self.assertEqual(len(list((root/'Exports').iterdir())),2)
+
+    def test_exact_rate(self):
+        for label,rate in [(23.976,'24000/1001'),(23.98,'24000/1001'),(29.97,'30000/1001'),(47.952,'48000/1001'),
+                           (59.94,'60000/1001'),(119.88,'120000/1001'),(24.0,'24'),(25.0,'25'),(30,'30'),(12.5,'25/2')]:
+            self.assertEqual(str(render.exact_rate(label)),rate)
+
+    @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(),'requires FFmpeg')
+    def test_local_export_keeps_every_source_frame_across_cuts(self):
+        ffmpeg=['/opt/homebrew/bin/ffmpeg','-nostdin','-v','error']
+        with tempfile.TemporaryDirectory() as folder:
+            for label,rate in [(23.976,'24000/1001'),(59.94,'60000/1001'),(25.0,'25')]:
+                source=Path(folder)/f'{label}.mp4'
+                # Each frame has its own brightness. The fault begins past frame 1000.
+                subprocess.run(ffmpeg+['-f','lavfi','-i',f"color=gray:s=64x36:r={rate},format=yuv420p,geq=lum='40+4*mod(N,40)':cb=128:cr=128",
+                    '-f','lavfi','-i','anullsrc','-frames:v','1240','-shortest','-crf','2','-preset','ultrafast',str(source)],check=True)
+                exact=render.exact_rate(label)
+                for first in (0,1007,1200):
+                    with self.subTest(rate=rate,first=first):
+                        meta=dict(w=18,h=32,fps=label,frames=40,path=str(source),offset=float(first/exact))
+                        out=render.local_export(meta,[[0,.5],[17,.4]],None,dict(codec='prores',exportDir=folder))['file']
+                        luma=subprocess.check_output(ffmpeg+['-i',out,'-vf','extractplanes=y,crop=1:1:8:16','-pix_fmt','gray10le','-f','rawvideo','-'])
+                        frames=[round((int.from_bytes(luma[i:i+2],'little')/4-40)/4) for i in range(0,len(luma),2)]
+                        self.assertEqual(frames,[(first+i)%40 for i in range(40)])
+
+    @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(),'requires FFmpeg')
+    def test_local_export_converts_to_tagged_rec709(self):
+        ffmpeg=['/opt/homebrew/bin/ffmpeg','-nostdin','-v','error']
+        def tags(space,trc,prim,range='tv'):
+            return f'setparams=range={range}:colorspace={space}:color_trc={trc}:color_primaries={prim}'
+        # Source pixels, their tags, and the expected Rec.709 limited-range luma.
+        cases=dict(untagged=('yuv420p',208,'null',(207,209)),
+                   full=('yuvj420p',224,tags('bt709','bt709','bt709','pc'),(207,209)),
+                   hlg_white=('yuv420p10le',721,tags('bt2020nc','arib-std-b67','bt2020'),(155,200)),
+                   hlg_peak=('yuv420p10le',940,tags('bt2020nc','arib-std-b67','bt2020'),(230,236)),
+                   pq_white=('yuv420p10le',580,tags('bt2020nc','smpte2084','bt2020'),(130,205)))
+        with tempfile.TemporaryDirectory() as folder:
+            for name,(pix,luma,tag,(low,high)) in cases.items():
+                source=Path(folder)/f'{name}.mov'
+                subprocess.run(ffmpeg+['-f','lavfi','-i',f'color=gray:s=320x180:r=30:d=1,format={pix},geq=lum={luma}:cb={512 if "10" in pix else 128}:cr={512 if "10" in pix else 128},{tag}',
+                    '-f','lavfi','-i','anullsrc','-shortest','-c:v','libx265' if '10' in pix else 'libx264','-crf','2',
+                    *(['-x265-params','log-level=error'] if '10' in pix else []),str(source)],check=True)
+                for codec in ('h264','hevc','prores'):
+                    with self.subTest(name=name,codec=codec):
+                        meta=dict(w=90,h=160,fps=30.0,frames=10,path=str(source),offset=0)
+                        out=render.local_export(meta,[[0,.43],[5,'split',.4,.6,.68]],None,dict(codec=codec,exportDir=folder))['file']
+                        info=json.loads(subprocess.check_output(['/opt/homebrew/bin/ffprobe','-v','error','-select_streams','v','-show_streams','-of','json',out]))['streams'][0]
+                        self.assertEqual([info.get(k) for k in ('color_range','color_space','color_transfer','color_primaries')],['tv']+['bt709']*3)
+                        raw=subprocess.check_output(ffmpeg+['-i',out,'-pix_fmt','yuv444p10le','-f','rawvideo','-'])
+                        self.assertEqual(len(raw),10*90*160*6)
+                        # A single crop and both split panels, 40 pixels into each.
+                        for frame,row in ((0,80),(9,40),(9,120)):
+                            y,cb,cr=(int.from_bytes(raw[i:i+2],'little')/4 for i in
+                                     (2*(90*160*(3*frame+plane)+90*row+40) for plane in range(3)))
+                            self.assertTrue(low<=y<=high,(frame,row,y))
+                            self.assertLess(max(abs(cb-128),abs(cr-128)),2,'Neutral gray gained a tint')
+
+    @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(),'requires FFmpeg')
+    def test_caption_colors_survive_the_overlay_and_composite(self):
+        import re
+        ffmpeg=['/opt/homebrew/bin/ffmpeg','-nostdin','-v','error','-y']
+        # Run the overlay filter shipped in main.swift, at its real caption position.
+        graph=re.search(r'"-vf","(format=rgba[^"]+)"',Path(__file__).with_name('main.swift').read_text()).group(1)
+        w,h=180,320
+        graph=graph.replace('\\(h/4)',str(h//4)).replace('\\(w)',str(w)).replace('\\(h)',str(h))
+        self.assertNotIn('\\',graph)
+        with tempfile.TemporaryDirectory() as folder:
+            source,movie=Path(folder)/'source.mp4',Path(folder)/'captions.mov'
+            subprocess.run(ffmpeg+['-f','lavfi','-i','color=gray:s=320x180:r=30:d=1','-f','lavfi','-i','anullsrc','-shortest',str(source)],check=True)
+            for color in ('ffde73','ff0000','00ff00','0000ff','ffffff'):
+                png=subprocess.check_output(ffmpeg+['-f','lavfi','-i',f'color=0x{color}:s={w}x{h//2}:r=30,format=rgba','-frames:v','10','-c:v','png','-f','image2pipe','-'])
+                subprocess.run(ffmpeg+['-f','image2pipe','-framerate','30','-vcodec','png','-i','pipe:0','-vf',graph,
+                                       '-c:v','prores_ks','-profile:v','4','-alpha_bits','16',str(movie)],input=png,check=True)
+                meta=dict(w=w,h=h,fps=30.0,frames=10,path=str(source),offset=0)
+                out=render.local_export(meta,[[0,.5]],movie,dict(codec='prores',exportDir=folder))['file']
+                pixel=subprocess.check_output(ffmpeg+['-i',out,'-frames:v','1','-vf','scale=in_color_matrix=bt709,format=rgb24,crop=1:1:90:160','-f','rawvideo','-'])
+                with self.subTest(color=color):
+                    self.assertLessEqual(max(abs(a-b) for a,b in zip(pixel,bytes.fromhex(color))),4,tuple(pixel))
 
     def test_default_name_and_sanitize_filename(self):
         import re

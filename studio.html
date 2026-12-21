@@ -522,6 +522,11 @@ const STRINGS={
   follow:'Follow the speaker',
   fullSplit:'Full split ⬓',
   fullSplitTitle:'Toggle between multi-framing cuts and full-clip split screen',
+  originalFraming:'Original framing',
+  originalNote:'This Reel keeps its framing from Resolve. Captions are added on top.',
+  originalApprox:'The preview may differ from Resolve for this framing.',
+  originalVideoOnly:'This framing can only be exported through Resolve. Also select “Save to new timeline”, or choose a framing in Edit.',
+  useAutoCuts:'Use automatic cuts',
   fullSplitInfo:'Full clip · Split screen',
   fullSplitNote:'Choose two people per view. Views with fewer than two use a single crop.',
   backToCuts:'Back to timeline cuts',
@@ -595,6 +600,11 @@ const STRINGS={
   follow:'Seguir a quien habla',
   fullSplit:'Todo en doble ⬓',
   fullSplitTitle:'Alterna entre el timeline con cortes y todo el clip en pantalla dividida',
+  originalFraming:'Encuadre original',
+  originalNote:'Este Reel conserva su encuadre de Resolve. Los subtítulos se añaden encima.',
+  originalApprox:'La vista previa puede diferir de Resolve con este encuadre.',
+  originalVideoOnly:'Este encuadre solo se puede exportar desde Resolve. Marca también «Guardar en una nueva línea de tiempo» o elige un encuadre en Montaje.',
+  useAutoCuts:'Usar cortes automáticos',
   fullSplitInfo:'Clip completo · Pantalla dividida',
   fullSplitNote:'Elige dos personas por vista. Si hay menos de dos, se usa un solo encuadre.',
   backToCuts:'Volver a los cortes',
@@ -1373,7 +1383,9 @@ function preview(i){
  playFrom(Math.max(0,t-1.25),Math.min(end,t+1.25))
 }
 function currentFrame(){return Math.min(d.frames-1,Math.round(playhead*d.fps))}
-function shotIndex(){return singleShot||fullSplit?0:Math.max(0,shots.findLastIndex(s=>s[0]<=currentFrame()))}
+// An existing vertical Reel keeps its Resolve framing until the user picks another.
+function originalFraming(){return !!d&&!d.marked&&!follow&&!fullSplit&&!singleShot}
+function shotIndex(){return singleShot||fullSplit||originalFraming()?0:Math.max(0,shots.findLastIndex(s=>s[0]<=currentFrame()))}
 function validGroups(raw){
  return Array.isArray(raw)&&raw.every(g=>g&&typeof g==='object'&&Number.isFinite(g.start)&&Number.isFinite(g.end)&&g.end>g.start&&typeof g.text==='string'&&Array.isArray(g.at))
 }
@@ -1626,7 +1638,7 @@ function syncReframeUI(view,k,id){
 }
 function updatePeopleDetails(view){
  const counts=d.people.map(()=>0);
- for(const shot of shots){
+ for(const shot of originalFraming()?[]:shots){
   const v=layoutAt(shot[0]);
   const side=chosenSide(fullSplit?2:shot[1],v);
   const seats=side===2?pairSeats(v,fullSplit?v.pair:shot[2]):[speakerIndex(side)];
@@ -1839,7 +1851,7 @@ function renderPeople(view){
   b.setAttribute('aria-pressed',v===view);times.append(b)
  }
  const counts=d.people.map(()=>0);
- for(const shot of shots){
+ for(const shot of originalFraming()?[]:shots){
   const v=layoutAt(shot[0]);
   const side=chosenSide(fullSplit?2:shot[1],v);
   const seats=side===2?pairSeats(v,fullSplit?v.pair:shot[2]):[speakerIndex(side)];
@@ -2057,7 +2069,8 @@ function effectiveModeAt(frame){
   const s0=shots[0]?.[1]??0;
   return modeForSide(s0===2?0:s0)
  }
- return {kind:'single',center:.5-d.pan/d.w,zoom:1,y:.5}
+ const [center,zoom,y]=d.framing||[.5-d.pan/d.w,1,.5];
+ return {kind:'single',center,zoom,y}
 }
 function sameCut(a,b){
  if(a.length!==b.length)return false;
@@ -2074,9 +2087,9 @@ function cutEntry(f,m){
  const z=m.zoom??1,y=m.y??.5;
  return z>1.001?[f,m.center,roundFrac(z,3),roundFrac(y,4)]:[f,m.center]
 }
-function cuts(){
+function cuts(fileOnly=false){
  if(singleShot)return [cutEntry(0,singleMode())];
- if(!follow&&!fullSplit)return d.marked?[cutEntry(0,effectiveModeAt(0))]:[];
+ if(!follow&&!fullSplit)return d.marked||fileOnly?[cutEntry(0,effectiveModeAt(0))]:[];
  const result=[];
  const starts=new Set(fullSplit?[0]:shots.map(s=>s[0]));
  for(const view of d.views||d.layouts||[])starts.add(view.frame);
@@ -2124,14 +2137,16 @@ function updateTimelineGeometry(){
   }
  })
 }
+let shownOriginal=false;
 function updatePlayheadUI(){
  if(!d||$('#timelineDock').hidden)return;
+ if(shownOriginal!==originalFraming())return renderShots();
  const pct=Math.max(0,Math.min(100,(playhead/clipDur())*100));
  $('#tlPlayhead').style.left=pct+'%';
  const active=shotIndex();
  [...$('#tlShots').querySelectorAll('.tl-clip')].forEach((el,i)=>{
-  el.classList.toggle('active',i===active&&(singleShot||follow));
-  el.classList.toggle('selected',singleShot||fullSplit||i===selectedShot)
+  el.classList.toggle('active',i===active&&(singleShot||follow||shownOriginal));
+  el.classList.toggle('selected',singleShot||fullSplit||shownOriginal||i===selectedShot)
  })
 }
 
@@ -2418,6 +2433,14 @@ function splitReframeControls(box,view,seats){
 function renderInspector(){
  const box=$('#shotInspector');box.replaceChildren();
  if(!d||singleShot||!shots.length)return;
+ if(originalFraming()){
+  const head=document.createElement('div');head.className='insp-head';
+  const title=document.createElement('span');title.className='insp-title';title.textContent=tr('originalFraming');
+  head.append(title,makeButton(tr('useAutoCuts'),()=>$('#reset').onclick(),'useAutoCuts'));
+  const note=document.createElement('p');note.textContent=tr('originalNote')+(d.framing?'':' '+tr('originalApprox'));
+  box.append(head,note);
+  return
+ }
  if(fullSplit){
   const head=document.createElement('div');head.className='insp-head';
   const title=document.createElement('span');title.className='insp-title';
@@ -2522,14 +2545,15 @@ function setTimelineZoom(nextZoom,anchorClientX=null){
 }
 function renderShots(){
  if(!d)return;
+ const original=shownOriginal=originalFraming();
  $('#singleShot').setAttribute('aria-pressed',singleShot);
  $('#multipleShots').setAttribute('aria-pressed',!singleShot);
  $('#singlePanel').hidden=!singleShot;
  for(const id of ['shotInspector','peopleTab','fullSplitBtn','split','removeShotBtn','reset'])$('#'+id).hidden=singleShot;
  $('#fullSplitBtn').setAttribute('aria-pressed',fullSplit);
  $('#fullSplitBtn').disabled=!fullSplit&&!d.views.some(v=>available(v).length>=2);
- $('#split').disabled=singleShot||fullSplit;
- $('#removeShotBtn').disabled=fullSplit||shots.length<2;
+ $('#split').disabled=singleShot||fullSplit||original;
+ $('#removeShotBtn').disabled=fullSplit||original||shots.length<2;
  $('#reset').disabled=fullSplit;
 
  $('#tlTrack').style.width=(tlZoom*100)+'%';
@@ -2546,12 +2570,12 @@ function renderShots(){
  // Shot blocks & draggable crossover handles
  const lane=$('#tlShots');lane.replaceChildren();
 
- if(singleShot||fullSplit){
+ if(singleShot||fullSplit||original){
   const clip=document.createElement('div');
-  clip.className='tl-clip selected active '+(singleShot?'side-1':'side-2');
+  clip.className='tl-clip selected active '+(fullSplit&&!singleShot?'side-2':'side-1');
   clip.style.left='0%';clip.style.width='100%';
   const name=document.createElement('strong');
-  name.textContent=singleShot?tr('singleShot'):d.views.map(v=>available(v).length>=2?splitLabel(v,v.pair):modeLabel(0,v.frame)).join(' → ');
+  name.textContent=singleShot?tr('singleShot'):original?tr('originalFraming'):d.views.map(v=>available(v).length>=2?splitLabel(v,v.pair):modeLabel(0,v.frame)).join(' → ');
   const durEl=document.createElement('small');durEl.textContent=dur.toFixed(1)+'s';
   clip.append(name,durEl);
   lane.append(clip);
@@ -2690,7 +2714,6 @@ function changeShots(){shownView=null;renderShots();redraw();save()}
 $('#fullSplitBtn').onclick=()=>{
  if(!d)return;
  fullSplit=!fullSplit;
- if(fullSplit)follow=true;
  changeShots()
 };
 $('#reset').onclick=()=>{fullSplit=false;
@@ -3119,11 +3142,12 @@ async function load(action="load",uid=null){
   d=await send(action,{uid:uid||$('#source').value,project});dirty=!!d.pending;defaultNameShown='';$('#filename').value='';$('#auto').checked=config.saveTimeline!==false;$('#videoOut').checked=config.exportVideo!==false;
   $('#intro').hidden=true;$('nav').hidden=false;$('#dockSplitter').hidden=false;$('#timelineDock').hidden=false;
   singleShot=d.saved?.singleShot===true;
-  singleCrop=restoreSingleCrop(d.saved?.singleCrop);
+  const [center,zoom,y]=d.framing||[];
+  singleCrop=restoreSingleCrop(d.saved?.singleCrop??{center,zoom,y});
   fullSplit=!!d.saved?.fullSplit;
   d.views=restoreLayouts(d);initPeople(d);shownView=null;placing=null;
   shots=restoredShots(d);
-  follow=true;
+  follow=!!d.marked||!!d.saved&&d.saved.follow!==false;
   selectedShot=0;
   $('#guideBar').hidden=false;restoreFit(d.saved);
   $('#captions').checked=d.saved?.captions??true;
@@ -3160,6 +3184,7 @@ function exportOptions(name){
  return {filename:name||chosenOutputName(),codec:$('#codec').value,rate:+$('#rate').value,exportDir:config.exportDir}
 }
 async function apply(timeline,video){
+ if(!timeline&&originalFraming()&&!d.framing)return statusKey('originalVideoOnly',null,true)
  const chosenName=chosenOutputName()
  const options=exportOptions(chosenName)
  $('#reveal').hidden=true
@@ -3169,7 +3194,7 @@ async function apply(timeline,video){
   if(captions){statusKey('rendering',{style:styles[index][0],pct:0});setProgress(0)}
   else{statusKey('creatingTimeline')}
   if(!await save())return;
-  const appliedCuts=cuts();
+  const appliedCuts=cuts(!timeline);
   if(captions){
    await send('begin');
    let frame=document.createElement('canvas');frame.width=d.w;frame.height=Math.floor(d.h/2);

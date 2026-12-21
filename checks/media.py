@@ -46,6 +46,7 @@ def verify_overlay(root):
                                               '-show_streams','-of','json',str(movie)]))['streams'][0]
     require((info['codec_tag_string'], info['width'], info['height'], int(info['nb_frames']))
             == ('ap4h',1080,1920,180), 'Incorrect ProRes 4444 overlay')
+    require(info.get('color_space') == info.get('color_primaries') == 'bt709', 'Caption colors are not tagged Rec.709')
     for t in (.5, 1.5, 2.6):
         frame = image(movie, t, 'rgba')
         require(len(frame)==180*320*4, 'Missing overlay frame')

@@ -478,6 +478,64 @@ class BridgeTests(unittest.TestCase):
                 res3 = bridge.apply(dict(cur, timelineName='   ', style='Headline', cuts=[]))
                 self.assertEqual(res3['name'], 'SC 2026-12-21 20-38-28 2')
 
+    def test_existing_reel_framing_is_read_and_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            src = Path(folder) / 'source.mov'
+            src.write_bytes(b'src')
+            media = FakeMediaItem(src, fps=23.976)
+            clip = FakeClip(0, 48, 2400, 2448, media)
+            tl = FakeTimeline('orig', 'Reel', fps='23.976', clips=[clip])
+            proj = FakeProject([tl])
+            with mock.patch.object(bridge, 'r', mock.Mock(SCALE_FILL=3)), \
+                 mock.patch.object(bridge, 'p', proj, create=True), \
+                 mock.patch.object(bridge, 't', tl, create=True), \
+                 mock.patch.object(bridge, 'pool', FakePool(proj), create=True):
+                bridge.crop(clip, .3, 1080, 1920, 1920, 1080, 1.6, .36)
+                clip.props['Scaling'] = 0
+                self.assertIsNone(bridge.describe(False)['framing'])  # Unknown scaling mode.
+                clip.props['Scaling'] = 3
+                cur = bridge.describe(False)
+                for got, want in zip(cur['framing'], (.3, 1.6, .36)):
+                    self.assertAlmostEqual(got, want)
+                self.assertAlmostEqual(cur['offset'], 2400 * 1001 / 24000)
+                for prop, value in (('RotationAngle', 5), ('CropLeft', 20), ('FlipX', True),
+                                    ('ZoomX', 1.2), ('Pan', 5000)):
+                    with self.subTest(prop=prop), mock.patch.dict(clip.props, {prop: value}):
+                        self.assertIsNone(bridge.describe(False)['framing'])
+
+                # A Reel with generated framing but no saved edits keeps those tracks.
+                tl._tracks[2] = ('SC · Framing', True, [])
+                tl._tracks[3] = ('Social Clipper', True, [])
+                self.assertIsNone(bridge.describe(False)['framing'])
+                for cuts, framing_on in (([], True), ([[0, .4]], False)):
+                    proj.SetCurrentTimeline(tl)
+                    copy = tl.DuplicateTimeline('copy')
+                    copy._tracks.update(tl._tracks)
+                    with mock.patch.object(tl, 'DuplicateTimeline', return_value=copy):
+                        bridge.apply(dict(cur, style='Framing', cuts=cuts))
+                    self.assertEqual(copy.GetIsTrackEnabled('video', 2), framing_on)
+                    self.assertFalse(copy.GetIsTrackEnabled('video', 3))
+
+    @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(), 'requires FFmpeg')
+    def test_unusable_media_reports_a_readable_error(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            mute, broken = root / 'mute.mp4', root / 'broken.mp4'
+            subprocess.run(['/opt/homebrew/bin/ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                            'color=s=160x90:r=30:d=1', str(mute)], check=True)
+            broken.write_bytes(b'not a video')
+            for path, message in ((mute, 'Choose a video file with embedded audio.'),
+                                  (broken, bridge.render.MEDIA_ERROR)):
+                clip = dict(path=str(path), offset=0, frames=30, fps=30, key=path.stem, marked=True)
+                for lang in ('en', 'es'):
+                    with self.subTest(path=path.name, lang=lang), mock.patch.object(bridge, 'ROOT', root), \
+                         mock.patch.object(bridge, 'LANG', lang), \
+                         mock.patch.object(bridge, 'describe', return_value=clip):
+                        with self.assertRaises(ValueError) as caught:
+                            bridge.load(True)
+                        self.assertEqual(str(caught.exception), bridge.ES[message] if lang == 'es' else message)
+
     def test_describe_allows_clips_longer_than_three_minutes(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

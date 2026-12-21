@@ -5,6 +5,9 @@ from media_tools import media_tool
 import framing, math, render
 
 sdk = None
+r = None
+CAPTION_TRACKS=('Social Clipper','Caption Studio')
+FRAMING_TRACKS=('SC · Framing','SC · Split Top','CS · Framing','CS · Split Top')
 
 ROOT=Path.home()/'Movies'/'Social Clipper'
 LANG='en'
@@ -22,6 +25,7 @@ ES={
     'Set I and O inside one continuous camera shot and click Load I/O.':'Marca I y O dentro de un único plano continuo y pulsa Cargar I/O.',
     'Keep both marks inside one continuous camera clip.':'Mantén ambas marcas dentro de un único clip continuo.',
     'Choose a video file with embedded audio.':'Elige un archivo de vídeo con audio integrado.',
+    render.MEDIA_ERROR:'No se pudo procesar el vídeo. Revisa el archivo original y el espacio libre en disco.',
     'Resolve could not locate the original file.':'Resolve no pudo encontrar el archivo original.',
     'Use a normal-speed clip.':'Usa un clip a velocidad normal.',
     'Open a vertical Reel or mark an episode section with I and O.':'Abre un Reel vertical o marca un tramo del episodio con I y O.',
@@ -152,6 +156,23 @@ def panel_scale(w,h,sw,sh):
     # Fill one half-height panel within the full source frame.
     return max(.5,w*sh/(h*sw))
 
+def original_framing(clip,w,h,sw,sh):
+    """Return [center, zoom, y] when the preview crop can reproduce a clip exactly."""
+    def prop(key,default=0):
+        value=clip.GetProperty(key)
+        return value if _is_num(value) else default
+    scaling=clip.GetProperty('Scaling')
+    fill=getattr(r,'SCALE_FILL',None)
+    if (sw,sh)!=(w,h) and (fill is None or scaling!=fill):return None
+    if any(prop(key) for key in ('RotationAngle','AnchorPointX','AnchorPointY','Pitch','Yaw','Distortion',
+                                 'CropLeft','CropRight','CropTop','CropBottom')):return None
+    if clip.GetProperty('FlipX') or clip.GetProperty('FlipY') or prop('Opacity',100)!=100:return None
+    zoom=prop('ZoomX',1)
+    if abs(zoom-prop('ZoomY',1))>1e-3 or not 1<=zoom<=3:return None
+    x,y=.5-prop('Pan')/(w*zoom),.5+prop('Tilt')/(h*zoom)
+    if abs(x-clamp_center(x,w,h,sw,sh,zoom))>1e-3 or abs(y-clamp_crop_y(y,zoom))>1e-3:return None
+    return [max(0,min(1,x)),zoom,max(0,min(1,y))]
+
 def describe(marked=None):
     global source
     fps=parse_fps(t.GetSetting('timelineFrameRate'))
@@ -167,8 +188,11 @@ def describe(marked=None):
         right=t.GetStartFrame()+marks['out']+1
         require(right>left,'Set the Out point after the In point.')
     clips=[]
+    generated=False
     for i in range(1,t.GetTrackCount('video')+1):
-        if t.GetTrackName('video',i) in ('Social Clipper','SC · Framing','SC · Split Top','Caption Studio','CS · Framing','CS · Split Top') or not t.GetIsTrackEnabled('video',i): continue
+        if not t.GetIsTrackEnabled('video',i): continue
+        if t.GetTrackName('video',i) in FRAMING_TRACKS: generated=True
+        if t.GetTrackName('video',i) in CAPTION_TRACKS+FRAMING_TRACKS: continue
         for x in t.GetItemListInTrack('video',i):
             if x.GetClipEnabled() and (not marked or x.GetStart()<right and x.GetEnd()>left):clips.append(x)
     require(len(clips)==1,'Set I and O inside one continuous camera shot and click Load I/O.')
@@ -188,8 +212,10 @@ def describe(marked=None):
     require(h>w and w<=2160,'Open a vertical Reel or mark an episode section with I and O.')
     fingerprint=[path,os.stat(path).st_mtime_ns,start,frames,fps,sfps]
     key=hashlib.sha256(json.dumps(fingerprint).encode()).hexdigest()[:20]
-    return dict(id=identify(),name=t.GetName(),key=key,path=path,offset=start/sfps,frames=frames,fps=fps,
-                panelScale=panel_scale(w,h,*source_dimensions(source)),
+    sw,sh=source_dimensions(source)
+    return dict(id=identify(),name=t.GetName(),key=key,path=path,offset=float(start/render.exact_rate(sfps)),frames=frames,fps=fps,
+                panelScale=panel_scale(w,h,sw,sh),
+                framing=None if marked or generated else original_framing(v,w,h,sw,sh),
                 w=w,h=h,pan=0 if marked else v.GetProperty('Pan') or 0,record=int(left),marked=marked,
                 start=start,sfps=sfps,relative=int(left-t.GetStartFrame()))
 
@@ -226,6 +252,13 @@ def transcribe(video):
         if not temp.GetSubFolderList() and all(x.GetClipProperty('File Path')==str(video) for x in temp.GetClipList()):
             pool.DeleteFolders([temp])
 
+def has_audio(path):
+    try:
+        raw=subprocess.check_output([media_tool('ffprobe'),'-v','error','-show_entries','stream=codec_type','-of','json',path])
+        return any(s.get('codec_type')=='audio' for s in json.loads(raw).get('streams',[]))
+    except (subprocess.CalledProcessError,ValueError):
+        return True  # Unreadable file. Report that instead of blaming its audio.
+
 def load(marked=None):
     d=describe(marked)
     cache=ROOT/'Drafts'/d['key']
@@ -260,6 +293,9 @@ def load(marked=None):
                 '-c:a','aac','-b:a','128k','-write_tmcd','0','-metadata','timecode=00:00:00:00','-movflags','+faststart',str(tmp_video)
             ],check=True)
             os.replace(tmp_video,video)
+        except subprocess.CalledProcessError:
+            require(has_audio(d['path']),'Choose a video file with embedded audio.')
+            raise ValueError(tr(render.MEDIA_ERROR))
         finally:
             tmp_video.unlink(missing_ok=True)
     def _valid_words(obj):
@@ -428,7 +464,8 @@ def apply(d):
         else:
             record=cur['record']
             for i in range(1,new.GetTrackCount('video')+1):
-                if new.GetTrackName('video',i) in ('Social Clipper','SC · Framing','SC · Split Top','Caption Studio','CS · Framing','CS · Split Top'):
+                # Without new cuts, keep whatever framing the Reel already shows.
+                if new.GetTrackName('video',i) in CAPTION_TRACKS+(FRAMING_TRACKS if shots else ()):
                     require(new.SetTrackEnable('video',i,False),'Could not hide the old overlay.')
         if shots:
             n=track(new,'SC · Framing')
