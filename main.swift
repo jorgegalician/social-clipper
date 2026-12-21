@@ -1,5 +1,9 @@
 import AppKit
 import WebKit
+#if !VERIFICATION
+import Sparkle
+let updates = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
+#endif
 typealias Dict = [String:Any]
 let fm = FileManager.default
 #if VERIFICATION
@@ -81,6 +85,16 @@ func buildMenu(lang: String) {
     ]
     for (label, commands) in items {
         let sub = NSMenu(title: label)
+        #if !VERIFICATION
+        if label == "Social Clipper" {
+            sub.addItem(withTitle: isEs ? "Acerca de Social Clipper" : "About Social Clipper",
+                        action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+            let check = sub.addItem(withTitle: isEs ? "Buscar actualizaciones…" : "Check for Updates…",
+                                    action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
+            check.target = updates
+            sub.addItem(.separator())
+        }
+        #endif
         for (name, key, sel) in commands {
             sub.addItem(withTitle: name, action: Selector(sel), keyEquivalent: key)
         }
@@ -102,8 +116,8 @@ func bridge(_ action:String, _ args:Dict = [:]) throws -> Dict {
     var payload = args
     if payload["lang"] == nil { payload["lang"] = effectiveLang() }
     let job=Process(), input=Pipe(), output=Pipe()
-    job.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/python3")
-    job.arguments=["-B",resources.appendingPathComponent("bridge.py").path,action]
+    job.executableURL=resources.appendingPathComponent("runtime/bin/python3")
+    job.arguments=["-E","-s","-S","-B",resources.appendingPathComponent("bridge.py").path,action]
     job.standardInput=input
     job.standardOutput=output
     try job.run()
@@ -190,6 +204,22 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
     func applicationDidFinishLaunching(_ note:Notification){
         do {
             try fm.createDirectory(at:root,withIntermediateDirectories:true)
+            #if !VERIFICATION
+            updates.startUpdater()
+            // A Finder drag into Applications should work without install.sh.
+            if Bundle.main.bundleURL.path == "/Applications/Social Clipper.app" {
+                let launcher = fm.homeDirectoryForCurrentUser.appendingPathComponent(
+                    "Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Utility/Social Clipper.lua")
+                if !fm.fileExists(atPath: launcher.path) {
+                    do {
+                        try fm.createDirectory(at: launcher.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try fm.copyItem(at: resources.appendingPathComponent("Social Clipper.lua"), to: launcher)
+                    } catch {
+                        NSLog("Could not add the optional Resolve launcher: %@", error.localizedDescription)
+                    }
+                }
+            }
+            #endif
             buildMenu(lang: effectiveLang())
             let page=root.appendingPathComponent("studio.html")
             try Data(contentsOf:resources.appendingPathComponent("studio.html")).write(to:page,options:.atomic)
@@ -300,7 +330,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             let id=UUID().uuidString.prefix(8)
             let targetMovie=root.appendingPathComponent("Captions-\(id).mov")
             let rate=[23.976:"24000/1001",29.97:"30000/1001",59.94:"60000/1001"][fps] ?? String(fps)
-            job.executableURL=URL(fileURLWithPath:"/opt/homebrew/bin/ffmpeg")
+            job.executableURL=resources.appendingPathComponent("runtime/bin/ffmpeg")
             job.arguments=["-loglevel","error","-f","image2pipe","-framerate",rate,"-vcodec","png","-i","pipe:0","-vf","format=rgba,pad=\(w):\(h):0:\(h/4):color=black@0,format=yuva444p10le","-c:v","prores_ks","-profile:v","4","-alpha_bits","16","-vendor","apl0",targetMovie.path]
             job.standardInput=input
             try job.run()

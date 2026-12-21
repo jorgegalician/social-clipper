@@ -74,12 +74,23 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         switch body["action"] as? String {
         case "phase": reply(CommandLine.arguments[2],nil)
         case "meter":
+            guard capture != nil else { fail("audio meter requested without capture") }
             reply([low,high,clicks,dropouts,distorted],nil)
             low = 0; high = 0; clicks = 0; dropouts = 0; distorted = 0
             seenTone = false; inGap = false; toneBlocks = 0; hasPrev = false
         case "log": print(body["text"] ?? ""); reply(true,nil)
-        case "fail": fail(body["text"] as? String ?? "unknown")
-        case "pass": print("PASS playback"); exit(0)
+        case "fail", "pass":
+            let passed = body["action"] as? String == "pass"
+            let reason = body["text"] as? String ?? "unknown"
+            Task { @MainActor in
+                if let capture {
+                    do { try await capture.stopCapture() }
+                    catch { fail(error.localizedDescription) }
+                }
+                if !passed { fail(reason) }
+                print("PASS playback")
+                exit(0)
+            }
         default: studio.userContentController(controller, didReceive: message, replyHandler: reply)
         }
     }
@@ -100,6 +111,15 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         window.title = "Social Clipper · Playback check"
         window.contentView = web
         window.orderFrontRegardless()
+        // Only these phases read the audio meter. Avoid opening a stream
+        // for each short-lived visual check while macOS tears down the last.
+        if ["edit", "negative"].contains(CommandLine.arguments[2]) {
+            try await startMeter()
+        }
+        web.loadFileURL(root.appendingPathComponent("studio.html"), allowingReadAccessTo: root)
+    }
+
+    @MainActor func startMeter() async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         guard let display = content.displays.first else { fail("display unavailable") }
         // WebKit plays through a separate GPU process. Including just the host
@@ -115,7 +135,6 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         capture = SCStream(filter: filter, configuration: settings, delegate: self)
         try capture.addStreamOutput(self, type: .audio, sampleHandlerQueue: .main)
         try await capture.startCapture()
-        web.loadFileURL(root.appendingPathComponent("studio.html"), allowingReadAccessTo: root)
     }
 }
 

@@ -1,6 +1,7 @@
 """Local-only Resolve Quick Export and output verification."""
 import errno,json,re,shutil,subprocess,time,tempfile,os
 from pathlib import Path
+from media_tools import media_tool
 
 PRESETS={'h264':'H.264 Master','hevc':'H.265 Master','prores':'ProRes 422 HQ'}
 DEFAULT_EXPORT_DIR=Path.home()/'Desktop'
@@ -45,7 +46,7 @@ def _parse_int(raw):
 def verify(path,meta,codec,tr=lambda s:s):
     err = tr('Check the exported resolution, audio and duration in ')+str(path)
     try:
-        raw=subprocess.check_output(['/opt/homebrew/bin/ffprobe','-v','error','-show_streams','-of','json',str(path)])
+        raw=subprocess.check_output([media_tool('ffprobe'),'-v','error','-show_streams','-of','json',str(path)])
         streams=json.loads(raw).get('streams',[])
     except (OSError, subprocess.SubprocessError, ValueError):
         raise ValueError(err)
@@ -156,7 +157,7 @@ def export(b,d):
         ext='.mov' if codec=='prores' else '.mp4'
         if src.suffix.lower()!=ext:
             target=folder/('Ready'+ext)
-            subprocess.run(['/opt/homebrew/bin/ffmpeg','-nostdin','-v','error','-i',str(src),'-map','0:v:0','-map','0:a:0',
+            subprocess.run([media_tool('ffmpeg'),'-nostdin','-v','error','-i',str(src),'-map','0:v:0','-map','0:a:0',
                             '-c:v','copy','-c:a','aac','-b:a','192k','-movflags','+faststart',str(target)],check=True)
             verify(target,d,codec,tr)
             src.unlink()

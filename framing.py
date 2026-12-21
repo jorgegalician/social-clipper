@@ -1,6 +1,7 @@
 """Frame seated speakers from Apple Vision lip landmarks and local audio features."""
 from itertools import groupby
 from pathlib import Path
+from media_tools import media_tool
 from statistics import median, pstdev
 import json, math, os, subprocess, tempfile
 
@@ -449,7 +450,7 @@ def panel_changes(video):
     """Count changed luma samples per half of the 30 Hz preview, ignoring codec noise."""
     # Transpose so each panel is contiguous. tblend omits the first frame.
     raw = subprocess.check_output([
-        '/opt/homebrew/bin/ffmpeg', '-nostdin', '-v', 'error', '-i', str(video),
+        media_tool('ffmpeg'), '-nostdin', '-v', 'error', '-i', str(video),
         '-an', '-vf', 'scale=160:90,format=gray,tblend=all_mode=difference,transpose=clock',
         '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'], timeout=90)
     panel = 80 * 90

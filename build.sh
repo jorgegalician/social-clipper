@@ -1,18 +1,28 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-target="../Social Clipper.app"
+source ./sparkle.sh
+version=${VERSION:-1.0.0}
+number=${BUILD_NUMBER:-2}
+if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$number" =~ ^[1-9][0-9]*$ ]]; then
+    echo "Expected VERSION=x.y.z and a positive integer BUILD_NUMBER" >&2
+    exit 1
+fi
+prepare_sparkle
+out="${BUILD_DIR:-..}"
+mkdir -p "$out"
+target="$out/Social Clipper.app"
 if [ -e "$target" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$target/Contents/Info.plist" 2>/dev/null || true)" != local.amiga.SocialClipper ]; then
   echo "Error: $target belongs to another app; refusing to overwrite." >&2
   exit 1
 fi
-stage="$(mktemp -d "../.Social Clipper.app.stage.XXXXXX")"
+stage="$(mktemp -d "$out/.Social Clipper.app.stage.XXXXXX")"
 icontmp="$(mktemp -d "/tmp/social-clipper-icon.XXXXXX")"
 trap 'rm -rf "$stage" "$icontmp"' EXIT
 chmod 755 "$stage"
 app="$stage/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
-cat > "$app/Info.plist" <<'PLIST'
+cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>SocialClipper</string>
@@ -20,14 +30,28 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>local.amiga.SocialClipper</string>
 <key>CFBundleName</key><string>Social Clipper</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleVersion</key><string>$number</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>SUFeedURL</key><string>$feed</string>
+<key>SUPublicEDKey</key><string>$sparkle_public_key</string>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SURequireSignedFeed</key><true/>
+<key>SURequireFeedBundleIdentifier</key><true/>
+<key>SUAllowsAutomaticUpdates</key><false/>
 <key>CFBundleLocalizations</key><array><string>en</string><string>es</string></array>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-swiftc -O -module-cache-path /tmp/social-clipper-cache main.swift -o "$app/MacOS/SocialClipper"
+mkdir -p "$app/Frameworks"
+ditto "$sparkle/Sparkle.framework" "$app/Frameworks/Sparkle.framework"
+cp "$sparkle/LICENSE" "$app/Resources/Sparkle-LICENSE.txt"
+swiftc -O -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
+  -module-cache-path /tmp/social-clipper-cache main.swift -o "$app/MacOS/SocialClipper"
 swiftc -O -module-cache-path /tmp/social-clipper-cache faces.swift -o "$app/Resources/faces"
-cp render.py framing.py bridge.py studio.html "$app/Resources/"
+python="$(uv --no-cache python find --managed-python 3.12)"
+"$python" -I -B bundle_runtime.py "$app/Resources"
+cp "Social Clipper.lua" media_tools.py render.py framing.py bridge.py studio.html "$app/Resources/"
 iconset="$icontmp/AppIcon.iconset"
 mkdir -p "$iconset"
 for sz in 16 32 128 256 512; do
@@ -37,5 +61,6 @@ for sz in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$app/Resources/AppIcon.icns"
 codesign --force -s - "$stage"
+codesign --verify --deep --strict "$stage"
 rm -rf "$target"
 mv "$stage" "$target"

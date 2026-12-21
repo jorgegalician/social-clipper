@@ -1,6 +1,7 @@
 """Resolve Studio bridge. Only new duplicate timelines receive tracks."""
 import sys, os, json, subprocess, time, hashlib, uuid, traceback, tempfile
 from pathlib import Path
+from media_tools import media_tool
 import framing, math, render
 
 sdk = None
@@ -245,7 +246,7 @@ def load(marked=None):
                f'afade=t=out:st={fine+dur-fade_out:.6f}:d={fade_out:.6f}')
         try:
             subprocess.run([
-                '/opt/homebrew/bin/ffmpeg','-nostdin','-loglevel','error','-y',
+                media_tool('ffmpeg'),'-nostdin','-loglevel','error','-y',
                 '-ss',f'{coarse:.6f}','-i',d['path'],
                 '-ss',f'{fine:.6f}','-t',dur_s,'-map','0:v:0','-map','0:a:0',
                 '-vf','scale=960:-2,fps=30,setpts=PTS-STARTPTS',

@@ -10,6 +10,13 @@ if [ "${1:-}" = --resolve ]; then
 fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+echo "==> Building a temporary self-contained app"
+if ! BUILD_DIR="$tmp" bash build.sh >"$tmp/build.log" 2>&1; then
+  cat "$tmp/build.log" >&2
+  exit 1
+fi
+resources="$tmp/Social Clipper.app/Contents/Resources"
+ln -s "$resources/runtime" "$tmp/runtime"
 echo "==> WKWebView playback (brief audible tones, no microphone)"
 swiftc -D VERIFICATION main.swift -module-cache-path /tmp/social-clipper-cache checks/playback.swift -o "$tmp/probe"
 cp studio.html "$tmp/"
@@ -18,10 +25,18 @@ cp studio.html "$tmp/"
   -vf 'drawbox=x=0:y=0:w=480:h=490:c=red:t=fill,drawbox=x=480:y=0:w=480:h=490:c=blue:t=fill,drawbox=x=280:y=0:w=16:h=490:c=white:t=fill,drawbox=x=664:y=0:w=16:h=490:c=white:t=fill' \
   -c:v libx264 -preset ultrafast -c:a aac "$tmp/source.mp4"
 # Feed deterministic mouth movement into the production speaker selector.
-python3 - "$tmp" <<'PY'
+(
+cd "$resources"
+PATH=/usr/bin:/bin PYTHONHOME=/missing PYTHONPATH=/missing runtime/bin/python3 -E -s -S -B - "$tmp" <<'PY'
 import json, sys
 from pathlib import Path
 import bridge
+import subprocess
+runtime = Path.cwd() / 'runtime'
+assert Path(sys.prefix) == runtime and Path(sys.exec_prefix) == runtime, sys.path
+assert all(Path(entry).is_relative_to(runtime) for entry in sys.path if entry), sys.path
+for name in ('ffmpeg', 'ffprobe'):
+    assert Path(bridge.media_tool(name)) == runtime / 'bin' / name
 root = bridge.ROOT = Path(sys.argv[1])
 bridge.describe = lambda marked: dict(path=str(root/'source.mp4'), offset=0, marked=True,
     key='abc', id=['test','clip'], name='Test', frames=180, fps=30.0, w=1080, h=1920, pan=0)
@@ -32,8 +47,12 @@ for i in range(90):
     right = .06 if i%2 and i>=30 else .02
     rows.append([[.3,left,.12,.1],[.7,right,.12,.1]])
 bridge.framing.analyze = lambda video,d: bridge.framing.detect(rows,d['frames'],d['fps'],d['words'],15)
-(root/'clip.json').write_text(json.dumps(bridge.load(True)))
+clip = bridge.load(True)
+(root/'clip.json').write_text(json.dumps(clip))
+subprocess.run([bridge.media_tool('ffprobe'), '-v', 'error', clip['video']], check=True)
+print('PASS bundled Python, preview encode and FFprobe with system-only PATH')
 PY
+)
 "$tmp/probe" "$tmp" edit
 "$tmp/probe" "$tmp" restore
 PYTHONPATH=. python3 checks/media.py "$tmp"

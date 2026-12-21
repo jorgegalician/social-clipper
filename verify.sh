@@ -7,7 +7,7 @@ case "${1:-}" in
   *) echo "Usage: bash verify.sh [--core]" >&2; exit 2 ;;
 esac
 echo "==> Shell syntax"
-for s in build.sh install.sh verify.sh checks/playback.sh; do
+for s in sparkle.sh release.sh build.sh install.sh verify.sh checks/playback.sh; do
   bash -n "$s"
 done
 
@@ -18,7 +18,9 @@ echo "==> studio.html JS syntax & logic tests"
 node test_studio_js.mjs
 
 echo "==> Swift typecheck"
-swiftc -typecheck -module-cache-path /tmp/social-clipper-cache main.swift
+source ./sparkle.sh
+prepare_sparkle
+swiftc -typecheck -F "$sparkle" -module-cache-path /tmp/social-clipper-cache main.swift
 swiftc -typecheck -module-cache-path /tmp/social-clipper-cache faces.swift
 
 echo "==> Bundle ID check (relative & absolute plist)"

@@ -2,6 +2,8 @@
 
 Turn a marked section of a DaVinci Resolve interview into a vertical Reel. Review the suggested shots, edit the captions, then send the result back to Resolve on a new timeline.
 
+[Download Social Clipper for Mac](https://github.com/jorgegalician/social-clipper/releases/latest) · [Installation and Resolve setup](#using-the-mac-app)
+
 ### Add captions to one continuous shot
 
 Choose **Framing → Single shot**. A 9:16 selfie fills a 9:16 Reel at 100%. For a wider source, drag the crop on the original image or pan the paused preview. Adjust **Zoom** to crop more tightly. **Reset framing** returns to the centered view at 100%. The same framing applies from start to finish. Use **Styles** and **Transcript** as usual. **Multiple shots** brings back your previous speaker choices and cuts. Both setups are saved with the clip.
@@ -88,9 +90,30 @@ Mark up to three minutes inside one continuous normal-speed camera clip with emb
 
 Keep the .mov files under ~/Movies/Social Clipper. Resolve links to them. Drafts there include a local video preview and timeline-specific edits. A 24-second Reel used about 110 MB per style. To archive or move the project, include the overlay media.
 
+## Using the Mac app
+
+Open the downloaded DMG and drag **Social Clipper.app** to **Applications** and open it there. This build targets Apple silicon on macOS 15 or later. It contains Python, FFmpeg, FFprobe, their libraries and the face helper. Editors do not need Homebrew, Swift, Python or a network connection to load the runtime. The app is ad-hoc signed and has not been notarized by Apple. If macOS cannot verify the developer, review [Apple’s first-launch instructions](https://support.apple.com/en-us/102445) and proceed only if you trust the download.
+
+Install DaVinci Resolve Studio separately. Enable local scripting under **Preferences → System → General**, install the speech model in Extras Download Manager, and open a project on the Edit page. The app uses Resolve's installed scripting module and transcription service. On launch from `/Applications/Social Clipper.app`, it adds the optional Workspace → Scripts launcher for the current account if missing. Restart Resolve if the menu has not refreshed. Existing launchers are left alone.
+
+## Updates and local releases
+
+Use **Social Clipper → Check for Updates…** to check manually. Sparkle asks on the second launch whether to check automatically. Users choose when to install an available update. Run the app from Applications after ejecting the DMG. An ad-hoc build may require macOS approval on first launch. Sparkle signatures do not provide Apple notarization.
+
+The app checks this public repository’s GitHub Releases feed at `https://github.com/jorgegalician/social-clipper/releases/latest/download/appcast.xml`. It needs a public release with both assets before checks can work. Confirm the destination in `sparkle.sh` before distributing the first copy. The URL and public signing key ship inside every app.
+
+1. Run `bash verify.sh`. The first build fetches the pinned Sparkle SDK and validates its SHA-256. Normal builds and tests require no signing key.
+2. Run `bash release.sh 1.0.0 2` to prepare a local release. The optional third argument is a plain-text release notes file to embed. Increment the integer build number on every release and use a new three-part version. For example, the next release could use `bash release.sh 1.0.1 3 notes.txt`.
+3. Review the DMG and signed appcast in `build/releases/1.0.0/`. The script checks the disk image, the signed feed, the download URL, version, byte count and archive signature. It refuses to overwrite a release. Keep the two files unchanged. Complete third-party distribution review and test an upgrade on a separate Mac before public rollout.
+4. To publish, attach both files to the same GitHub release tagged `v1.0.0` in `jorgegalician/social-clipper`. Mark it latest only when both assets are present. Keep the versioned download available. The script does not create repositories, push tags or publish anything.
+
+The release tools use the `local.amiga.SocialClipper` account in the login Keychain. Keep a secure backup of that signing key outside the checkout. Never put it in the app, logs or release assets. Losing it can prevent existing users from receiving updates. The app requires signed feeds with a matching bundle ID and checks update signatures before extraction.
+
 ## Development
 
-Built against the local Resolve Studio 21.1.1 Python SDK on Apple silicon. Requires local scripting, Resolve transcription models, Apple Swift and WebKit, and Homebrew ffmpeg and python3 in /opt/homebrew/bin. Run `bash verify.sh` to execute the automated test suite. Quit Social Clipper before rebuilding. Run `bash build.sh` then `bash install.sh` from this directory. The app installs in /Applications. The Resolve launcher and drafts stay in the current account.
+Built against the local Resolve Studio 21.1.1 Python SDK on Apple silicon. The build machine needs the macOS Swift toolchain, Homebrew FFmpeg with libx264 and FFprobe under `/opt/homebrew/bin`, and uv with a managed standalone CPython (`uv python install 3.12`). Verification also uses Python 3, FFmpeg and FFprobe on PATH and Node.js. Run `bash verify.sh` before installing. Quit Social Clipper, run `bash build.sh`, then `bash install.sh`. Both scripts default to the app one level above the checkout. Set `BUILD_DIR=build` on both commands to use a local output directory instead.
+
+The build copies the managed interpreter and standard library without site packages, rewrites non-system media library references relative to each binary, checks arm64 dependencies and signs the result. It includes Python's license and available Homebrew license files under `Contents/Resources/runtime`. Before public distribution, review all third-party notices and prepare matching source and build materials for the exact FFmpeg and codec versions shipped. The 1.0.0 release includes a separate media source archive with the FFmpeg and library sources, Homebrew build recipes and license files. Only the DMG is needed to install the app.
 
 When a two-up edit freezes one camera while the other plays, automatic framing looks for the incoming panel to resume within one second of each suggested speaker change. It also aligns nearby automatic cuts, including split entry and exit, with isolated jumps on both sides of the source within about 100 ms. It checks the preview during loading. Existing marked drafts get the correction only when the saved cuts still match the old automatic list. Manual cuts, forced split views and applied Reel timelines keep their timing.
 
@@ -98,7 +121,7 @@ When a two-up edit freezes one camera while the other plays, automatic framing l
 
 Run `bash verify.sh` in a logged-in macOS desktop session. The full suite includes a brief audible test. To run the playback, editor and media checks together, use `bash checks/playback.sh`. Use `bash checks/playback.sh --self-test` to also confirm that silent playback, injected clicks, incorrect third-speaker mapping, missing canvas draws, a delayed start, a stalled seek, reversed speaker crops, cuts to a held camera and broken media-key sync fail independently. The injected faults affect only temporary copies.
 
-The probe needs macOS Screen & System Audio Recording access for the runner, Swift, Python 3 and `/opt/homebrew/bin/ffmpeg`. ScreenCaptureKit excludes other applications listed when the probe starts. It keeps WebKit processes because the GPU process can supply the preview audio. Capturing the whole mix can bury the test tones under unrelated playback. Capturing only the host can miss them entirely. The probe reads no microphone or screen frames, saves no captured audio and reports only aggregate counts. Pause other media and keep the test window visible. A denied capture, missing dependency or timeout fails the full suite. On a headless machine, `bash verify.sh --core` runs a partial suite.
+Only the main playback and audio fault checks start capture. The other phases inspect editor state or pixels. The probe needs macOS Screen & System Audio Recording access for the runner, Swift, Python 3 and `/opt/homebrew/bin/ffmpeg`. ScreenCaptureKit excludes other applications listed when the probe starts. It keeps WebKit processes because the GPU process can supply the preview audio. Capturing the whole mix can bury the test tones under unrelated playback. Capturing only the host can miss them entirely. The probe reads no microphone or screen frames, saves no captured audio and reports only aggregate counts. Pause other media and keep the test window visible. A denied capture, missing dependency or timeout fails the full suite. On a headless machine, `bash verify.sh --core` runs a partial suite.
 
 The test generates six seconds of moving video at 30 fps, with 500 Hz in the first half and 1000 Hz in the second. It runs the preview encoder in `bridge.load`, then loads the checkout's unmodified HTML in a temporary WKWebView. The host supplies synthetic Resolve data. It leaves the installed app, drafts and Resolve untouched.
 
@@ -113,6 +136,8 @@ The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts 
 
 | Area | Default checks in `bash verify.sh` | Limits or additional checks |
 |---|---|---|
+| Distribution | Typecheck and link the updater, build the app with the pinned framework and verify its code signature | Run `bash release.sh` separately for Keychain signing and archive verification. Public feed availability, Gatekeeper and a full upgrade need separate tests |
+| Bundled runtime | Build and verify a temporary app, check Python search paths, encode the preview and run FFprobe with system-only PATH, use bundled FFmpeg for the caption overlay | Requires the build tools above. Clean-machine installation, first-launch menu setup and live Resolve integration need separate checks |
 | Preview audio | Decoded AAC levels at both ends of a 500 Hz tone cut at peak amplitude, with zero, short and long seeks. Checks attenuation through 15 ms, full level after the 35 ms cubic fade-in and the 5 ms fade-out | Preview only. Resolve uses the source audio |
 | Playback | Captured tones with unrelated applications filtered out, startup delay, clicks (sample steps above 0.015), mid-tone dropouts and distortion (at most one block above 25% residual), pause between ticks, resume, ruler drag, loop, external/media-key play and pause sync, frame callbacks, canvas draws, clocks, longest visible hold and single-frame flashes during a live speaker change, caption timing against the displayed frame, exact paused frame pixels and sub-10 ms seeks across cuts | Physical speakers and device changes need a separate check |
 | Speaker selection | Simulated mouth movement through the production detector, including overlapping speech, plus face helper smoke test | Checks automatic timing against a frozen panel, split entry and exit around source edits, and preservation of custom cuts. Detection accuracy on real interviews needs representative footage |

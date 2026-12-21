@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-src="../Social Clipper.app"
+src="${BUILD_DIR:-..}/Social Clipper.app"
 target="/Applications/Social Clipper.app"
 scripts="$HOME/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Utility"
 launcher="$scripts/Social Clipper.lua"
@@ -26,8 +26,5 @@ chmod 755 "$stage"
 ditto "$src" "$stage"
 rm -rf "$target"
 mv "$stage" "$target"
-cat > "$launcher" <<'LUA'
--- local.amiga.SocialClipper
-os.execute('open "/Applications/Social Clipper.app"')
-LUA
+cp "$target/Contents/Resources/Social Clipper.lua" "$launcher"
 open "$target"
