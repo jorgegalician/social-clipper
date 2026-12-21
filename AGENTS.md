@@ -1,3 +1,7 @@
+# Default branch
+
+When the user says “push to master” in this repository, treat it as “push to main” unless they explicitly intend to create or use a separate branch named `master`.
+
 # Verification before handing off Social Clipper changes
 
 - Run `bash verify.sh` from the checkout after the last code change and before pushing or installing. Require exit 0 and the final captured-audio success message. Fix failures and rerun. Keep the playback window visible and avoid concurrent media tests.
@@ -8,3 +12,10 @@
 See README.md under Playback verification for prerequisites, measurements and troubleshooting.
 
 - Maintain the coverage matrix in README.md. The self-test must also reject the reversed speaker crop. Report local composites and live Resolve exports separately. Only use the opt-in live workflow with explicit authorization and its dedicated empty project.
+
+# Publishing Social Clipper
+
+- Only publish when the user explicitly requests a release. Use `./publish.sh patch` for "publish a new release" unless they specify `minor`, `major` or an explicit X.Y.Z. For testing only, use `./publish.sh --dry-run patch`. Never publish from a dry run.
+- Review the commits since the latest release. Their subjects become public notes. Publish from a clean main matching origin/main with the intended changes already pushed. Preserve unrelated work. Follow the verification rules above before any push.
+- The publisher runs both verification suites serially, signs with the existing Keychain account, packages sources and checks draft and public assets. Keep the playback window visible. Do not bypass these checks or substitute a new signing key.
+- On failure, check GitHub for a draft or an already published release before retrying. Do not overwrite assets or delete tags automatically. Report the version, build, release and download links, checks and any unverified behavior.

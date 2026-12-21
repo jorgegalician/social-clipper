@@ -100,12 +100,21 @@ Install DaVinci Resolve Studio separately. Enable local scripting under **Prefer
 
 Use **Social Clipper → Check for Updates…** to check manually. Sparkle asks on the second launch whether to check automatically. Users choose when to install an available update. Run the app from Applications after ejecting the DMG. An ad-hoc build may require macOS approval on first launch. Sparkle signatures do not provide Apple notarization.
 
-The app checks this public repository’s GitHub Releases feed at `https://github.com/jorgegalician/social-clipper/releases/latest/download/appcast.xml`. It needs a public release with both assets before checks can work. Confirm the destination in `sparkle.sh` before distributing the first copy. The URL and public signing key ship inside every app.
+### Publish from your Mac
 
-1. Run `bash verify.sh`. The first build fetches the pinned Sparkle SDK and validates its SHA-256. Normal builds and tests require no signing key.
-2. Run `bash release.sh 1.0.0 2` to prepare a local release. The optional third argument is a plain-text release notes file to embed. Increment the integer build number on every release and use a new three-part version. For example, the next release could use `bash release.sh 1.0.1 3 notes.txt`.
-3. Review the DMG and signed appcast in `build/releases/1.0.0/`. The script checks the disk image, the signed feed, the download URL, version, byte count and archive signature. It refuses to overwrite a release. Keep the two files unchanged. Complete third-party distribution review and test an upgrade on a separate Mac before public rollout.
-4. To publish, attach both files to the same GitHub release tagged `v1.0.0` in `jorgegalician/social-clipper`. Mark it latest only when both assets are present. Keep the versioned download available. The script does not create repositories, push tags or publish anything.
+Run `./publish.sh patch` to publish the next bug-fix release. Use `minor` for new features, `major` for a breaking change, or a specific higher version such as `./publish.sh 1.2.3`. Running the command authorizes publication. No job runs on push.
+
+Start on a clean, already pushed `main` with new commits since the latest release. Review their subjects first. The publisher uses non-merge commit subjects for GitHub and Sparkle notes. It needs the build tools below, Python 3.11+, an authenticated GitHub CLI with release access, network access, and the original signing key. Keep the logged-in desktop visible and pause other media.
+
+**Rehearse without uploading** with `./publish.sh --dry-run patch`. This allows uncommitted changes, reads the live feed and signs real local artifacts. It never writes to GitHub. Each run prints a separate output directory under `build/`.
+
+1. The publisher checks the latest GitHub release against the [signed Sparkle feed](https://github.com/jorgegalician/social-clipper/releases/latest/download/appcast.xml), increments its build number and computes the next version. From 1.0.0 build 2, a patch gives 1.0.1 build 3.
+2. It runs `bash verify.sh` and `bash checks/playback.sh --self-test` in sequence. It builds and signs a DMG and feed and prepares the media source archive from the packaged dependency list. Upstream downloads are checksum-checked and cached in `build/source-cache/`. Changes to the pinned Python build or x264 revision require reviewing the corresponding sources and notices in `release_sources.py`.
+3. It uploads all three assets to a draft targeting the verified commit. It checks the tag, target and every SHA-256 digest before marking the release latest. It then downloads the public feed and DMG without credentials and compares their hashes to the local files.
+
+If a check fails, inspect the printed error and the [release list](https://github.com/jorgegalician/social-clipper/releases). A failed upload may leave a draft. A failed public download check may mean the release is already live. The command never rolls back a public release or silently replaces a draft. Keep versioned downloads available for existing users.
+
+For manual local packaging only, `bash release.sh 1.0.1 3 notes.txt` writes a DMG and appcast under `build/releases/1.0.1/`. The notes file is optional. This lower-level command does not run the test suites or publish.
 
 The release tools use the `local.amiga.SocialClipper` account in the login Keychain. Keep a secure backup of that signing key outside the checkout. Never put it in the app, logs or release assets. Losing it can prevent existing users from receiving updates. The app requires signed feeds with a matching bundle ID and checks update signatures before extraction.
 
@@ -136,7 +145,7 @@ The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts 
 
 | Area | Default checks in `bash verify.sh` | Limits or additional checks |
 |---|---|---|
-| Distribution | Typecheck and link the updater, build the app with the pinned framework and verify its code signature | Run `bash release.sh` separately for Keychain signing and archive verification. Public feed availability, Gatekeeper and a full upgrade need separate tests |
+| Distribution | Version selection, feed identity, checkout and draft guards, incomplete verification rejection, updater linking and bundle signing | `./publish.sh --dry-run patch` tests local signing and packaging. Publication checks live downloads. Gatekeeper and an installed upgrade need separate tests |
 | Bundled runtime | Build and verify a temporary app, check Python search paths, encode the preview and run FFprobe with system-only PATH, use bundled FFmpeg for the caption overlay | Requires the build tools above. Clean-machine installation, first-launch menu setup and live Resolve integration need separate checks |
 | Preview audio | Decoded AAC levels at both ends of a 500 Hz tone cut at peak amplitude, with zero, short and long seeks. Checks attenuation through 15 ms, full level after the 35 ms cubic fade-in and the 5 ms fade-out | Preview only. Resolve uses the source audio |
 | Playback | Captured tones with unrelated applications filtered out, startup delay, clicks (sample steps above 0.015), mid-tone dropouts and distortion (at most one block above 25% residual), pause between ticks, resume, ruler drag, loop, external/media-key play and pause sync, frame callbacks, canvas draws, clocks, longest visible hold and single-frame flashes during a live speaker change, caption timing against the displayed frame, exact paused frame pixels and sub-10 ms seeks across cuts | Physical speakers and device changes need a separate check |

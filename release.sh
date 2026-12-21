@@ -9,7 +9,8 @@ if [ "$#" -lt 2 ] || [ "$#" -gt 3 ] || ! [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && 
 fi
 version=$1
 number=$2
-dest="$PWD/build/releases/$version"
+root="${RELEASE_DIR:-$PWD/build/releases}"
+dest="$root/$version"
 if [ -e "$dest" ]; then echo "Release already exists: $dest" >&2; exit 1; fi
 prepare_sparkle
 bin="$sparkle/bin"
@@ -17,8 +18,8 @@ if [ "$("$bin/generate_keys" --account "$sparkle_account" -p)" != "$sparkle_publ
     echo "Missing or mismatched Social Clipper signing key in Keychain" >&2
     exit 1
 fi
-mkdir -p build/releases
-work=$(mktemp -d "$PWD/build/releases/.package.XXXXXX")
+mkdir -p "$root"
+work=$(mktemp -d "$root/.package.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/assets"
 VERSION="$version" BUILD_NUMBER="$number" BUILD_DIR="$work/disk" bash build.sh
@@ -37,5 +38,9 @@ signature=$(python3 checks/appcast.py "$xml" "$dmg" "$prefix" "$version" "$numbe
 "$bin/sign_update" --account "$sparkle_account" --verify "$dmg" "$signature"
 mkdir "$work/verified"
 mv "$dmg" "$xml" "$work/verified/"
+if [ "${INCLUDE_SOURCES:-0}" = 1 ]; then
+    python3 release_sources.py "$work/disk/Social Clipper.app/Contents/Resources" \
+        "$work/verified/Media-Sources-$version.tar" "$version" "$number"
+fi
 mv "$work/verified" "$dest"
 echo "Verified local release for tag v$version in $dest"
