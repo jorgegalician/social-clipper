@@ -136,6 +136,7 @@ vm.runInNewContext(runnable + `
   applyCoverage,
   autoShotsFor, restoredShots, restoreFit, safeZone, restoreLayouts, initPeople, splitLabel, modeLabel, edits,
   seatZoom, seatCropY, setSeatZoom, setSeatPosition, resetSeatFraming, isSeatReframed, clampedSeatBox,
+  splitBaseZoom, splitPanelBounds, splitPanelState, setSplitPanel, resetSplitPanel,
   effectiveModeAt,
   cuts,
   captionFrameKey,
@@ -613,5 +614,50 @@ assert.equal(documentStub.querySelector('#more').disabled, true);
 api.setState({ d: { ...reframeClip, frames: 180, fps: 30 } });
 assert.equal(api.maxTimelineZoom(), 8);
 api.setTimelineZoom(1);
+
+// Test O: split panels have no half-video limit (full-frame width and cross-midpoint panning)
+const splitClip = {
+  ...metaWithCov,
+  fps: 30,
+  frames: 120,
+  centers: [0.30, 0.70],
+  faceY: [0.28, 0.28],
+  layouts: [{ frame: 0, centers: [0.30, 0.70], faceY: [0.28, 0.28] }],
+  shots: [[0, 2]],
+  splitShots: [[0, 2]],
+  coverage: [],
+};
+splitClip.views = api.restoreLayouts(splitClip);
+api.initPeople(splitClip);
+api.setState({ d: splitClip, shots: splitClip.shots, follow: true, fullSplit: false });
+video.videoWidth = 1920;
+video.videoHeight = 1080;
+assert.equal(api.splitBaseZoom(), 0.5, '16:9 split base zoom should fill full height without a half-width cap');
+const baseBounds = api.splitPanelBounds(splitClip.views[0], 0, 0.5);
+assert.equal(baseBounds.start, 0);
+assert.equal(baseBounds.end, 1);
+assert.ok(baseBounds.visW > 0.63 && baseBounds.visW < 0.64, '16:9 base split crop width should exceed half frame');
+assert.ok(baseBounds.maxX > 0.68, 'Left speaker split panel must be able to pan past 0.5 at base zoom');
+// Pan left speaker across the midpoint and into the right half, and right speaker into the left half.
+api.setSplitPanel(splitClip.views[0], 0, { x: 0.78, y: 0.35, zoom: 1.2 });
+api.setSplitPanel(splitClip.views[0], 1, { x: 0.22, y: 0.40, zoom: 1.1 });
+assert.equal(api.splitPanelState(splitClip.views[0], 0).x, 0.78);
+assert.equal(api.splitPanelState(splitClip.views[0], 1).x, 0.22);
+assert.deepEqual(plain(api.cuts()), [[0, 'split', 0.78, 0.22, 1.2, 0.35, 0.4, 1.1]]);
+// Centering directly on the midpoint (0.5) at base zoom works with no seam clamp.
+api.setSplitPanel(splitClip.views[0], 0, { x: 0.5, y: 0.28, zoom: 0.5 });
+assert.equal(api.splitPanelState(splitClip.views[0], 0).x, 0.5);
+api.resetSplitPanel(splitClip.views[0], 0);
+api.resetSplitPanel(splitClip.views[0], 1);
+assert.deepEqual(plain(api.cuts()), [[0, 'split', 0.3, 0.7, 0.5, 0.28, 0.28]]);
+// Square and vertical sources compute full-width base zoom without half-frame doubling.
+video.videoWidth = 1080;
+video.videoHeight = 1080;
+assert.equal(api.splitBaseZoom(), 0.5625);
+video.videoWidth = 1080;
+video.videoHeight = 1920;
+assert.equal(api.splitBaseZoom(), 1);
+delete video.videoWidth;
+delete video.videoHeight;
 
 console.log('studio.html JS logic tests OK');

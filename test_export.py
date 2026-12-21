@@ -174,3 +174,12 @@ class OutputTests(unittest.TestCase):
         with mock.patch.object(render, 'default_name', return_value='SC 2026-12-21 20-38-28'):
             self.assertEqual(render.sanitize_filename(None), 'SC 2026-12-21 20-38-28')
             self.assertEqual(render.sanitize_filename('   ...  '), 'SC 2026-12-21 20-38-28')
+
+    def test_shot_filter_split_has_no_midpoint_limit(self):
+        graph = render.shot_filter([0, 'split', 0.45, 0.75, 0.5, 0.28, 0.30, 0.9], 1080, 1920)
+        self.assertNotIn('iw/2', graph)
+        self.assertNotIn('iw*0.5', graph)
+        self.assertIn("w='min(iw,ih*1080/1920/0.5)'", graph)
+        self.assertIn("x='clip(iw*0.45-ow/2,0,iw-ow)'", graph)
+        self.assertIn("w='min(iw,ih*1080/1920/0.9)'", graph)
+        self.assertIn("x='clip(iw*0.75-ow/2,0,iw-ow)'", graph)

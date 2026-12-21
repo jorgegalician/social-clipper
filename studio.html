@@ -1994,35 +1994,31 @@ function restoredShots(meta){
 }
 let splitPanelSlot=0;
 function splitBaseZoom(){
- return d?.panelScale??Math.max(.5,2*targetAspect()/sourceAspect())
+ return d?.panelScale??Math.max(.5,targetAspect()/sourceAspect())
 }
-function splitPanelBounds(view,k,otherCenter,zoom){
+function splitPanelBounds(view,k,zoom){
  const base=splitBaseZoom(),z=Math.max(base,Math.min(3,zoom));
  const visH=1/(2*z);
- const visW=Math.min(.5,visH*2*targetAspect()/sourceAspect());
- const baseCenter=view.centers[k]??.5;
- const separate=otherCenter!=null&&((baseCenter<.5)!==(otherCenter<.5));
- const start=separate&&baseCenter>=.5?.5:0;
- const end=separate&&baseCenter<.5?.5:1;
- const radius=Math.min((end-start)/2,visW/2);
- return {base,zoom:z,visH,visW,start,end,minX:start+radius,maxX:end-radius,maxTop:Math.max(0,1-visH)}
+ const visW=Math.min(1,visH*2*targetAspect()/sourceAspect());
+ const radius=Math.min(.5,visW/2);
+ return {base,zoom:z,visH,visW,start:0,end:1,minX:radius,maxX:1-radius,maxTop:Math.max(0,1-visH)}
 }
-function splitPanelState(view,k,otherCenter){
+function splitPanelState(view,k){
  const id=view.ids?.[k],ov=id!=null?view.splitCrops?.[id]:null;
  const base=splitBaseZoom();
  const zoom=Math.max(base,Math.min(3,Number(ov?.zoom)||base));
- const b=splitPanelBounds(view,k,otherCenter,zoom);
+ const b=splitPanelBounds(view,k,zoom);
  const rawX=Number.isFinite(ov?.x)?ov.x:(view.centers[k]??.5);
  const rawY=Number.isFinite(ov?.y)?ov.y:(view.faceY?.[k]??.28);
  const x=ov?Math.max(b.minX,Math.min(b.maxX,rawX)):rawX;
  const srcTop=Math.max(0,Math.min(b.maxTop,rawY-0.42*b.visH));
  return {...b,x,y:ov?rawY:(view.faceY?.[k]??.28),srcTop,effX:Math.max(b.minX,Math.min(b.maxX,rawX)),custom:!!ov}
 }
-function setSplitPanel(view,k,next,otherCenter){
+function setSplitPanel(view,k,next){
  const id=view.ids?.[k];
  if(id==null)return;
- const cur=splitPanelState(view,k,otherCenter);
- const b=splitPanelBounds(view,k,otherCenter,next.zoom??cur.zoom);
+ const cur=splitPanelState(view,k);
+ const b=splitPanelBounds(view,k,next.zoom??cur.zoom);
  const x=Math.max(b.minX,Math.min(b.maxX,next.x??cur.effX));
  const y=Math.max(0,Math.min(1,next.y??cur.y));
  view.splitCrops=view.splitCrops||{};
@@ -2040,8 +2036,8 @@ function modeForSide(side,frame=0,pair){
  if(side<0)return {kind:'single',center:.5,zoom:1,y:.5};
  if(side===2){
   const [first,last]=pairSeats(view,pair);
-  const top=splitPanelState(view,first,centers[last]);
-  const bot=splitPanelState(view,last,centers[first]);
+  const top=splitPanelState(view,first);
+  const bot=splitPanelState(view,last);
   return {kind:'split',top:top.x,bottom:bot.x,zoom:top.zoom,zoomBot:bot.zoom,
           faceYTop:top.y,faceYBot:bot.y}
  }
@@ -2240,7 +2236,7 @@ function splitReframeControls(box,view,seats){
   return b
  };
  tabs.append(mkTab(0,'topPerson'),mkTab(1,'bottomPerson'));
- const k=seats[activeSlot],otherK=seats[1-activeSlot],otherCenter=view.centers[otherK];
+ const k=seats[activeSlot],otherK=seats[1-activeSlot];
  const activeId=view.ids?.[k],otherId=view.ids?.[otherK];
  const activeColor=activeId!=null?d.people[activeId]?.color:'var(--accent)';
  const otherColor=otherId!=null?d.people[otherId]?.color:'var(--accent)';
@@ -2286,8 +2282,8 @@ function splitReframeControls(box,view,seats){
   el.style.height=(st.visH*100)+'%'
  };
  const syncSplit=()=>{
-  const st=splitPanelState(view,k,otherCenter);
-  const ost=splitPanelState(view,otherK,view.centers[k]);
+  const st=splitPanelState(view,k);
+  const ost=splitPanelState(view,otherK);
   placeBox(boxEl,st);
   placeBox(otherBox,ost);
   const zPct=Math.max(100,Math.min(300,Math.round((st.zoom/st.base)*100)));
@@ -2312,7 +2308,7 @@ function splitReframeControls(box,view,seats){
    h.setPointerCapture?.(e.pointerId);
    boxEl.classList.add('dragging');
    const rect=wide.getBoundingClientRect();
-   const start=splitPanelState(view,k,otherCenter);
+   const start=splitPanelState(view,k);
    const left0=start.effX-start.visW/2,top0=start.srcTop;
    const ax=sx>0?left0:(left0+start.visW),ay=sy>0?top0:(top0+start.visH);
    const boxAspect=targetAspect()*2;
@@ -2331,7 +2327,7 @@ function splitReframeControls(box,view,seats){
     const newW=newH*normAspect;
     const newCx=ax+sx*newW/2;
     const newTop=sy>0?ay:(ay-newH);
-    setSplitPanel(view,k,{x:newCx,y:newTop+0.42*newH,zoom:newZ},otherCenter);
+    setSplitPanel(view,k,{x:newCx,y:newTop+0.42*newH,zoom:newZ});
     follow=true;syncSplit();redraw()
    };
    const onUp=()=>{
@@ -2349,7 +2345,7 @@ function splitReframeControls(box,view,seats){
   boxEl.setPointerCapture?.(e.pointerId);
   boxEl.classList.add('dragging');
   const rect=wide.getBoundingClientRect();
-  const start=splitPanelState(view,k,otherCenter);
+  const start=splitPanelState(view,k);
   const startX=e.clientX,startY=e.clientY;
   let moved=false;
   const onMove=ev=>{
@@ -2357,7 +2353,7 @@ function splitReframeControls(box,view,seats){
    const dy=(ev.clientY-startY)/Math.max(1,rect.height);
    if(Math.abs(ev.clientX-startX)>2||Math.abs(ev.clientY-startY)>2)moved=true;
    const nextTop=Math.max(0,Math.min(start.maxTop,start.srcTop+dy));
-   setSplitPanel(view,k,{x:start.effX+dx,y:nextTop+0.42*start.visH,zoom:start.zoom},otherCenter);
+   setSplitPanel(view,k,{x:start.effX+dx,y:nextTop+0.42*start.visH,zoom:start.zoom});
    follow=true;syncSplit();redraw()
   };
   const onUp=()=>{
@@ -2369,18 +2365,18 @@ function splitReframeControls(box,view,seats){
  };
  boxEl.addEventListener('wheel',e=>{
   e.preventDefault();
-  const st=splitPanelState(view,k,otherCenter);
+  const st=splitPanelState(view,k);
   const nextZ=Math.max(st.base,Math.min(3,st.zoom*Math.exp(-e.deltaY*0.004)));
-  setSplitPanel(view,k,{zoom:nextZ},otherCenter);
+  setSplitPanel(view,k,{zoom:nextZ});
   follow=true;syncSplit();redraw();scheduleSave()
  },{passive:false});
  wide.onclick=e=>{
   const rect=wide.getBoundingClientRect();
   const px=Math.max(0,Math.min(1,(e.clientX-rect.left)/Math.max(1,rect.width)));
   const py=Math.max(0,Math.min(1,(e.clientY-rect.top)/Math.max(1,rect.height)));
-  const st=splitPanelState(view,k,otherCenter);
+  const st=splitPanelState(view,k);
   const nextTop=Math.max(0,Math.min(st.maxTop,py-0.42*st.visH));
-  setSplitPanel(view,k,{x:px,y:nextTop+0.42*st.visH,zoom:st.zoom},otherCenter);
+  setSplitPanel(view,k,{x:px,y:nextTop+0.42*st.visH,zoom:st.zoom});
   follow=true;syncSplit();redraw();save()
  };
  overlay.append(otherBox,boxEl);
@@ -2388,23 +2384,23 @@ function splitReframeControls(box,view,seats){
 
  syncSplit();
  zSlider.oninput=()=>{
-  const st=splitPanelState(view,k,otherCenter);
+  const st=splitPanelState(view,k);
   const nextZ=Math.min(3,st.base*Number(zSlider.value)/100);
-  setSplitPanel(view,k,{zoom:nextZ},otherCenter);
+  setSplitPanel(view,k,{zoom:nextZ});
   follow=true;syncSplit();redraw();scheduleSave()
  };
  zSlider.onchange=()=>save();
  xSlider.oninput=()=>{
-  const st=splitPanelState(view,k,otherCenter);
+  const st=splitPanelState(view,k);
   const nextX=st.minX+(st.maxX-st.minX)*(Number(xSlider.value)/1000);
-  setSplitPanel(view,k,{x:nextX},otherCenter);
+  setSplitPanel(view,k,{x:nextX});
   follow=true;syncSplit();redraw();scheduleSave()
  };
  xSlider.onchange=()=>save();
  ySlider.oninput=()=>{
-  const st=splitPanelState(view,k,otherCenter);
+  const st=splitPanelState(view,k);
   const nextTop=st.maxTop*(Number(ySlider.value)/1000);
-  setSplitPanel(view,k,{y:nextTop+0.42*st.visH},otherCenter);
+  setSplitPanel(view,k,{y:nextTop+0.42*st.visH});
   follow=true;syncSplit();redraw();scheduleSave()
  };
  ySlider.onchange=()=>save();
@@ -2755,16 +2751,13 @@ function redraw(force=false){
    lastFootageSig=footSig;
    const ctx=film.getContext('2d');
    if(mode.kind==='split'){
-    const halfW=activeV.videoWidth/2,halfH=Math.round(film.height/2);
-    const separate=(mode.top<.5)!==(mode.bottom<.5);
+    const halfH=Math.round(film.height/2);
     const drawPanel=(center,faceY,zoom,destY,destH)=>{
      const visH=1/(2*zoom);
      const srcH=activeV.videoHeight*visH;
      const srcY=activeV.videoHeight*Math.max(0,Math.min(1-visH,(faceY??0.28)-0.42*visH));
-     const srcW=Math.min(halfW,srcH*(d.w/(d.h/2)));
-     const start=separate&&center>=.5?halfW:0;
-     const end=separate&&center<.5?halfW:activeV.videoWidth;
-     const left=Math.max(start,Math.min(end-srcW,center*activeV.videoWidth-srcW/2));
+     const srcW=Math.min(activeV.videoWidth,srcH*(d.w/(d.h/2)));
+     const left=Math.max(0,Math.min(activeV.videoWidth-srcW,center*activeV.videoWidth-srcW/2));
      ctx.drawImage(activeV,left,srcY,srcW,srcH,0,destY,film.width,destH)
     };
     drawPanel(mode.top,mode.faceYTop,mode.zoom,0,halfH);
@@ -2802,8 +2795,7 @@ $('figure').onpointerdown=e=>{
  let moved=false;
  if(target.split){
   if(splitPanelSlot!==target.slot){splitPanelSlot=target.slot;renderSplitEditor()}
-  const otherCenter=target.view.centers[target.otherK];
-  const start=splitPanelState(target.view,target.k,otherCenter);
+  const start=splitPanelState(target.view,target.k);
   const panelH=Math.max(1,rect.height/2);
   const onMove=ev=>{
    if(!moved&&(Math.abs(ev.clientX-startX)>3||Math.abs(ev.clientY-startY)>3)){
@@ -2813,7 +2805,7 @@ $('figure').onpointerdown=e=>{
    const dx=(ev.clientX-startX)/Math.max(1,rect.width);
    const dy=(ev.clientY-startY)/panelH;
    const nextTop=Math.max(0,Math.min(start.maxTop,start.srcTop-dy*start.visH));
-   setSplitPanel(target.view,target.k,{x:start.effX-dx*start.visW,y:nextTop+0.42*start.visH,zoom:start.zoom},otherCenter);
+   setSplitPanel(target.view,target.k,{x:start.effX-dx*start.visW,y:nextTop+0.42*start.visH,zoom:start.zoom});
    follow=true;renderSplitEditor();redraw()
   };
   const onUp=()=>{
@@ -2851,10 +2843,9 @@ $('figure').addEventListener('wheel',e=>{
  e.preventDefault();
  if(target.split){
   splitPanelSlot=target.slot;
-  const otherCenter=target.view.centers[target.otherK];
-  const st=splitPanelState(target.view,target.k,otherCenter);
+  const st=splitPanelState(target.view,target.k);
   const nextZ=Math.max(st.base,Math.min(3,st.zoom*Math.exp(-e.deltaY*0.004)));
-  setSplitPanel(target.view,target.k,{zoom:nextZ},otherCenter);
+  setSplitPanel(target.view,target.k,{zoom:nextZ});
   follow=true;renderSplitEditor();redraw();scheduleSave();
   return
  }

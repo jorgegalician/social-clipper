@@ -195,26 +195,37 @@ class BridgeTests(unittest.TestCase):
             self.assertAlmostEqual(clamped.props['Pan'], (0.5 - half_w) * 1080 * 2.0, places=3)
             self.assertAlmostEqual(clamped.props['Tilt'], (0.25 - 0.5) * 1920 * 2.0, places=3)
 
-    def test_split_can_reverse_or_use_two_people_on_one_side(self):
+    def test_split_can_reverse_cross_midpoint_or_use_two_people_on_one_side(self):
         with mock.patch.object(bridge,'r',mock.Mock(SCALE_FILL=1),create=True):
-            for top,x,other in [(True,.80,.2),(False,.25,.8),(False,.39,.17),(True,.61,.8)]:
+            for top,x,other in [(True,.80,.2),(False,.25,.8),(False,.39,.17),(True,.61,.8),
+                                (True,.50,.75),(False,.50,.25),(True,.45,.75),(False,.55,.25)]:
                 clip=FakeClip(0,48)
                 bridge.crop_split(clip,x,1080,1920,1920,1080,top,.9,.28,other)
                 self.assertAlmostEqual(.5-clip.props['Pan']/(1080*.9),x)
 
-    def test_split_crops_stay_on_their_own_side(self):
+    def test_split_crops_use_full_frame_without_midpoint_limit(self):
+        self.assertEqual(bridge.panel_scale(1080, 1920, 1920, 1080), 0.5)
+        self.assertEqual(bridge.panel_scale(1080, 1920, 1440, 1080), 0.5)
+        self.assertAlmostEqual(bridge.panel_scale(1080, 1920, 1080, 1080), 0.5625)
+        self.assertAlmostEqual(bridge.panel_scale(1080, 1920, 1080, 1920), 1.0)
         with mock.patch.object(bridge, 'r', mock.Mock(SCALE_FILL=1), create=True):
-            for sw, sh in [(1280,720), (1440,1080), (2560,1080)]:
-                for top, center in [(True, .315), (False, .79)]:
-                    for requested in [.55, .56, .68, .99]:
+            for sw, sh in [(1280,720), (1440,1080), (2560,1080), (1080,1080), (1080,1920)]:
+                for top, center in [(True, .315), (True, .50), (False, .50), (False, .79)]:
+                    for requested in [.5, .56, .68, .99]:
                         clip = FakeClip(0, 48)
                         bridge.crop_split(clip,center,1080,1920,sw,sh,top,requested)
                         zoom = clip.props['ZoomX']
                         self.assertEqual(zoom, clip.props['ZoomY'])
+                        self.assertGreaterEqual(zoom, bridge.panel_scale(1080, 1920, sw, sh) - 1e-8)
                         mid = .5 - clip.props['Pan'] / (1080 * zoom)
-                        radius = 1080 * sh / (2 * 1920 * sw * zoom)
-                        self.assertGreaterEqual(mid-radius, (0 if top else .5)-1e-8)
-                        self.assertLessEqual(mid+radius, (.5 if top else 1)+1e-8)
+                        radius = min(0.5, 1080 * sh / (2 * 1920 * sw * zoom))
+                        self.assertGreaterEqual(mid-radius, -1e-8)
+                        self.assertLessEqual(mid+radius, 1+1e-8)
+            # At base zoom (0.5) on 16:9, a left panel extends past 0.5 without clamping to the midpoint.
+            clip = FakeClip(0, 48)
+            bridge.crop_split(clip, 0.5, 1080, 1920, 1920, 1080, True, 0.5, 0.28, 0.8)
+            self.assertAlmostEqual(clip.props['ZoomX'], 0.5)
+            self.assertAlmostEqual(clip.props['Pan'], 0.0, places=6)
 
     def test_apply_guards_caption_append_and_rolls_back(self):
         with tempfile.TemporaryDirectory() as folder:

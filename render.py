@@ -192,14 +192,11 @@ def shot_filter(cut, w, h):
     top_y = cut[5] if len(cut) >= 7 else 0.28
     bottom_y = cut[6] if len(cut) >= 7 else 0.28
     bottom_scale = cut[7] if len(cut) == 8 else top_scale
-    separate = (top < .5) != (bottom < .5)
     panels = []
     for label, center, face, scale in [('a', top, top_y, top_scale), ('b', bottom, bottom_y, bottom_scale)]:
-        lo = .5 if separate and center >= .5 else 0
-        hi = .5 if separate and center < .5 else 1
         panels.append(
-            f"[{label}]crop=w='min(iw/2,ih*{w}/{h}/{scale})':h=ih/2/{scale}:"
-            f"x='clip(iw*{center}-ow/2,iw*{lo},iw*{hi}-ow)':y='clip(ih*{face}-oh*0.42,0,ih-oh)':exact=1,"
+            f"[{label}]crop=w='min(iw,ih*{w}/{h}/{scale})':h=ih/2/{scale}:"
+            f"x='clip(iw*{center}-ow/2,0,iw-ow)':y='clip(ih*{face}-oh*0.42,0,ih-oh)':exact=1,"
             f"scale={w}:{h//2},setsar=1[{label}out]")
     return 'split[a][b];' + ';'.join(panels) + ';[aout][bout]vstack'
 

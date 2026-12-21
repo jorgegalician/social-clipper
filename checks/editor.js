@@ -21,8 +21,7 @@ function checkShot(check, expected) {
       if (Math.min(row[x],row[x+1],row[x+2])>200) white++;
     }
     const left = expected==='left' || (expected==='split' && i===0);
-    check((left?red:blue)>film.width*.75 && white>8, expected+' crop row '+i+': '+[red,blue,white]);
-    if(expected==='split')check((left?blue:red)===0,'other speaker visible in split row '+i+': '+[red,blue]);
+    check((left?red:blue)>film.width*.72 && white>8, expected+' crop row '+i+': '+[red,blue,white]);
     widths.push(white);
   }
   return widths;
@@ -110,37 +109,37 @@ async function verifyEditor(check, wait, report) {
   $('#fullSplitBtn').click();
   check($('#split').disabled && cuts().length===1 && cuts()[0][1]==='split','full split');
   const baseSplit=checkShot(check,'split');
-  check(!$('#splitZoom') && cuts()[0][4]===.6328125,'automatic split panel geometry');
-  // Adjust top split panel directly on the wide video crop box (corner resize + drag)
+  check(!$('#splitZoom') && cuts()[0][4]===.5,'automatic split panel geometry');
+  // Adjust top split panel directly on the wide video crop box (corner resize + drag across midpoint)
   // without changing individual speaker framing.
   $('.openReframe').click();
   check(!$('#people').hidden && $('#framing').hidden,'split opens in Framing');
   const splitWide=$('.split-reframe .split-wide');
   const splitRect=splitWide.getBoundingClientRect();
   check(splitRect.width>100 && $('.split-crop-box') && $('.split-other-box'),'interactive split crop box');
-  const nw=$('.split-crop-box .cropHandle.nw');
-  nw.setPointerCapture=()=>{};
-  const nwRect=nw.getBoundingClientRect();
-  nw.dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,clientX:nwRect.left+nwRect.width/2,clientY:nwRect.top+nwRect.height/2}));
-  nw.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,clientX:nwRect.left+splitRect.width*.15,clientY:nwRect.top+splitRect.height*.24}));
-  nw.dispatchEvent(new PointerEvent('pointerup',{pointerId:1,clientX:nwRect.left+splitRect.width*.15,clientY:nwRect.top+splitRect.height*.24}));
+  const se=$('.split-crop-box .cropHandle.se');
+  se.setPointerCapture=()=>{};
+  const seRect=se.getBoundingClientRect();
+  se.dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,clientX:seRect.left+seRect.width/2,clientY:seRect.top+seRect.height/2}));
+  se.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,clientX:seRect.left-splitRect.width*.20,clientY:seRect.top-splitRect.height*.35}));
+  se.dispatchEvent(new PointerEvent('pointerup',{pointerId:1,clientX:seRect.left-splitRect.width*.20,clientY:seRect.top-splitRect.height*.35}));
   const zoomedSplit=checkShot(check,'split');
   check(zoomedSplit[0]>baseSplit[0]*1.3 && Math.abs(zoomedSplit[1]-baseSplit[1])<=3,'independent top split zoom '+baseSplit+' -> '+zoomedSplit);
   check(cuts()[0].length===8 && cuts()[0][4]>cuts()[0][7]*1.3,'per-panel split zoom cut '+JSON.stringify(cuts()[0]));
-  const beforePan=cuts()[0][2];
   const cropBox=$('.split-crop-box');
   cropBox.setPointerCapture=()=>{};
   const boxRect=cropBox.getBoundingClientRect();
   cropBox.dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,clientX:boxRect.left+boxRect.width/2,clientY:boxRect.top+boxRect.height/2}));
-  cropBox.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,clientX:boxRect.left+boxRect.width/2-splitRect.width*.04,clientY:boxRect.top+boxRect.height/2+splitRect.height*.06}));
-  cropBox.dispatchEvent(new PointerEvent('pointerup',{pointerId:1,clientX:boxRect.left+boxRect.width/2-splitRect.width*.04,clientY:boxRect.top+boxRect.height/2+splitRect.height*.06}));
-  check(cuts()[0][2]<beforePan-.02,'drag split crop box pans horizontally');
+  cropBox.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,clientX:boxRect.left+boxRect.width/2+splitRect.width*.52,clientY:boxRect.top+boxRect.height/2+splitRect.height*.06}));
+  cropBox.dispatchEvent(new PointerEvent('pointerup',{pointerId:1,clientX:boxRect.left+boxRect.width/2+splitRect.width*.52,clientY:boxRect.top+boxRect.height/2+splitRect.height*.06}));
+  check(cuts()[0][2]>.65,'drag split crop box freely crosses video midpoint '+JSON.stringify(cuts()[0]));
+  checkShot(check,'right');
   check(seatZoom(layoutAt(0),0)===1,'split reframe must not alter single-shot zoom');
   $('.split-other-box').click();
   check(document.querySelectorAll('.split-panel-tabs button')[1].getAttribute('aria-pressed')==='true','switch split panel by clicking other box');
   document.querySelectorAll('.split-panel-tabs button')[0].click();
   $('.splitResetFraming').click();
-  check(cuts()[0].length===7 && cuts()[0][4]===.6328125,'reset split panel framing '+JSON.stringify(cuts()[0]));
+  check(cuts()[0].length===7 && cuts()[0][4]===.5,'reset split panel framing '+JSON.stringify(cuts()[0]));
   $('#focus').click();
   $('#fullSplitBtn').click();
   checkShot(check,'left');

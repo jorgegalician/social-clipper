@@ -149,8 +149,8 @@ def source_dimensions(media):
     return 1920.0,1080.0
 
 def panel_scale(w,h,sw,sh):
-    # Fill one half-height panel without crossing the source midpoint.
-    return max(.5,2*w*sh/(h*sw))
+    # Fill one half-height panel within the full source frame.
+    return max(.5,w*sh/(h*sw))
 
 def describe(marked=None):
     global source
@@ -337,12 +337,8 @@ def crop_split(clip,center,w,h,sw,sh,is_top,zoom=0.68,face_y=0.28,other_center=N
     src_top=max(0.0,min(1.0-vis_h,float(face_y)-0.42*vis_h))
     top_margin=src_top*rend_h
     scale_factor=(sw/sh)/(w/h)
-    radius=0.5/(scale_factor*zoom)
-    # Opposite halves retain seam protection even when the stack is reversed.
-    separate=other_center is None or (center<.5)!=(other_center<.5)
-    start=.5 if separate and center>=.5 else 0.
-    end=.5 if separate and center<.5 else 1.
-    eff_center=max(start+radius,min(end-radius,center))
+    radius=min(0.5,0.5/(scale_factor*zoom))
+    eff_center=max(radius,min(1.0-radius,center))
     if is_top:
         tilt=(h/2.0+top_margin)-half_h
         cb=max(0.0,(half_h-tilt)/(zoom*scale_factor))
