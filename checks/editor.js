@@ -52,10 +52,9 @@ async function verifyEditor(check, wait, report) {
     $('.mode-pills .m-'+side).click();
     checkShot(check,mode);
   }
-  $('.add-shot').click();
-  $('.pairChoice').click();
+  document.querySelectorAll('#shotInspector .m-2')[1].click();
   check(d.people.length===2 && shots.length===3 && cuts()[0][2]===.7 && cuts()[0][3]===.3,'reversed shot preset');
-  check(!$('.add-shot') && document.querySelectorAll('.mode-pills .m-2').length===2,'pair choices exhausted');
+  check(document.querySelectorAll('#shotInspector .m-2').length===2,'both split orders available');
   $('.swapPair').click();
   checkShot(check,'split');
   for(const [x,mode] of [[.7,'right'],[.3,'left']]){
@@ -66,7 +65,9 @@ async function verifyEditor(check, wait, report) {
     $('#focus').click();
     const extra=document.querySelectorAll('.mode-pills .extra');
     extra[extra.length-1].click();
-    field('#shotInspector input[type=range]',String(x*1000));
+    $('.openReframe').click();
+    field('#reframeBar .reframe-x input',String(x*1000));
+    $('#focus').click();
     await jump(.5,mode);
     check(shots[0][1]===d.people.length && cuts()[0][1]===x,'added person crop');
   }
@@ -81,6 +82,13 @@ async function verifyEditor(check, wait, report) {
   // Test per-person manual reframing (crop overlay, live preview of reframed person, zoom/pan pixels, and reset).
   await jump(.5,'left');
   const baseLeft=checkShot(check,'left');
+  const beforeBrowse=JSON.stringify(cuts());
+  $('#framingChoices').children[2].click();
+  checkShot(check,'split');
+  check(JSON.stringify(cuts())===beforeBrowse,'browsing a split must preserve the edit');
+  $('#framingChoices').children[0].click();
+  checkShot(check,'left');
+  $('.reframe-done').click();
   document.querySelectorAll('#peopleList .placePerson')[1].click();
   check(!$('#cropOverlay').hidden && !$('#reframeBar').hidden && !$('#reframeBadge').hidden,'reframe overlay visible');
   checkShot(check,'right'); // live preview switches to Person 2 while reframing them
@@ -105,6 +113,8 @@ async function verifyEditor(check, wait, report) {
   check(!$('#splitZoom') && cuts()[0][4]===.6328125,'automatic split panel geometry');
   // Adjust top split panel directly on the wide video crop box (corner resize + drag)
   // without changing individual speaker framing.
+  $('.openReframe').click();
+  check(!$('#people').hidden && $('#framing').hidden,'split opens in Framing');
   const splitWide=$('.split-reframe .split-wide');
   const splitRect=splitWide.getBoundingClientRect();
   check(splitRect.width>100 && $('.split-crop-box') && $('.split-other-box'),'interactive split crop box');
@@ -131,6 +141,7 @@ async function verifyEditor(check, wait, report) {
   document.querySelectorAll('.split-panel-tabs button')[0].click();
   $('.splitResetFraming').click();
   check(cuts()[0].length===7 && cuts()[0][4]===.6328125,'reset split panel framing '+JSON.stringify(cuts()[0]));
+  $('#focus').click();
   $('#fullSplitBtn').click();
   checkShot(check,'left');
   const previousCuts=JSON.stringify(cuts());
@@ -382,7 +393,8 @@ async function verifyGroup(check, wait, restored) {
   blocks[2].click();
   check($('.mode-pills .extra')?.getAttribute('aria-pressed')==='true','guest selection');
   if(!restored){
-    field('#shotInspector input[type=range]','830');
+    $('.openReframe').click();
+    field('#reframeBar .reframe-x input','830');
     $('#peopleTab').click();
     const originalSeats=[...layoutAt(150).ids];
     function swap(){
@@ -418,8 +430,9 @@ async function verifyGroup(check, wait, restored) {
     check(cuts()[2][2]===.83 && cuts()[2][3]===.4,'swap stack via swap button');
     check($('.mode-pills .m-2[aria-pressed=true]').textContent==='Split · Invitada / P2','swapped split label');
     $('.mode-pills .extra').click();
-    field('#shotInspector .insp-zoom','150');
-    field('#shotInspector .insp-y','400');
+    $('.openReframe').click();
+    field('#reframeBar .reframe-zoom input','150');
+    field('#reframeBar .reframe-y input','400');
     check(cuts()[2][2]===1.5 && cuts()[2][3]===.4,'inspector zoom and vertical reframing');
     check(await save(),'group draft save');
   }

@@ -105,7 +105,6 @@
 .insp-actions button{background:#353535;font-size:12px;padding:5px 9px}
 .insp-actions button:hover{background:#4a4a4a}
 .tl-clip.extra,.mode-pills button.extra[aria-pressed=true]{background:#343434;border-color:#8a8a8a;color:#d9d9d9}
-.mode-pills button.add-shot{color:var(--accent);background:transparent;border-style:dashed}
 .mode-pills{display:flex;gap:6px;flex-wrap:wrap}
 .mode-pills button{flex:1;min-width:92px;background:#2e2e2e;border:1px solid #424242;font-size:12px;font-weight:600;padding:8px 10px}
 .mode-pills button:hover{background:#3e3e3e}
@@ -256,8 +255,8 @@ body{position:relative;background:#111;color:#eee;font:500 13px SZ,system-ui;--a
 #framing{gap:10px}
 .framing-card,#shotInspector{background:#181818;border:1px solid #303030;border-radius:8px}
 #shotInspector:empty{display:none}
-.mode-pills button:not(.add-shot),.tl-clip[class*=side]{--tone:#ffcb78;background:color-mix(in srgb,var(--tone) 15%,#101010)!important;color:var(--tone)!important;border-color:color-mix(in srgb,var(--tone) 48%,#151515)!important}
-.mode-pills button:not(.add-shot)[aria-pressed=true],.tl-clip.selected[class*=side]{background:var(--tone)!important;color:#111!important;outline:none}
+.mode-pills button,.tl-clip[class*=side]{--tone:#ffcb78;background:color-mix(in srgb,var(--tone) 15%,#101010)!important;color:var(--tone)!important;border-color:color-mix(in srgb,var(--tone) 48%,#151515)!important}
+.mode-pills button[aria-pressed=true],.tl-clip.selected[class*=side]{background:var(--tone)!important;color:#111!important;outline:none}
 .mode-pills button{padding:11px 5px;min-width:68px}
 .mode-pills .m-2{flex:1.55}
 .tl-clip.selected.side-1:not([style*="--tone"]){--tone:#ddd}
@@ -279,7 +278,6 @@ body{position:relative;background:#111;color:#eee;font:500 13px SZ,system-ui;--a
 #settingsModal{position:absolute}
 #shotInspector .cut-nudge .danger{display:none}
 .cut-nudge button{color:#eee}
-.mode-pills button.add-shot{font-size:11px;padding-inline:2px}
 .mode-pills button.m-2{flex:1.55}
 .tl-clip[class*=side]{border-radius:5px}
 .tl-clip.selected{box-shadow:inset 0 0 0 2px #fff}
@@ -310,13 +308,11 @@ body{position:relative;background:#111;color:#eee;font:500 13px SZ,system-ui;--a
 #shotInspector{padding:14px;gap:16px}
 #shotInspector .mode-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 #shotInspector .mode-pills button{min-width:0;font-size:12px;padding:10px 5px;overflow-wrap:anywhere}
-#shotInspector .add-shot[aria-expanded=true]{background:#303030;border-color:#aaa}
-.shotChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px;max-height:160px;overflow:auto}
-.pairChoice{background:#121212;border:1px solid #444;text-align:left;padding:4px 10px}
-.pairChoice:hover{border-color:#ffcb78;background:#252525}
-.pairChoice span{display:flex;align-items:center;gap:8px;color:var(--person);padding:5px 0;font-weight:600;overflow-wrap:anywhere}
-.pairChoice small{color:#aaa;min-width:52px;font-weight:500}
-.pairChoice span+span{border-top:1px solid #333}
+#framingChoices{margin-bottom:12px}
+#framingChoices button{min-width:110px;overflow-wrap:anywhere}
+#splitEditor .split-source{max-width:370px}
+#shotInspector .openReframe{background:#393939;font-size:13px}
+#shotInspector .openReframe:hover{background:#494949}
 #delivery #direct{background:#f2f2f2;color:#111;padding:10px}
 #delivery #direct:hover{background:#ddd}
 #shade{position:absolute;inset:0;display:grid;place-items:center;z-index:45;background:#000a;padding:14px}
@@ -383,10 +379,12 @@ select:disabled{opacity:.48;cursor:default}
 <select id="platform" hidden aria-label="Social platform"><option value="reels">Instagram Reels</option><option value="tiktok">TikTok</option><option value="shorts">YouTube Shorts</option></select>
 </div></aside>
 <div id="paneSplitter" role="separator" aria-orientation="vertical" title="Drag to resize preview (double-click to reset)"></div>
-<section><nav><button id="peopleTab" aria-pressed="false">People</button><button id="looks" aria-pressed="true">Styles</button><button id="edit" aria-pressed="false">Transcript</button><button id="focus" aria-pressed="false">Framing</button></nav>
+<section><nav><button id="peopleTab" aria-pressed="false">Framing</button><button id="focus" aria-pressed="false">Edit</button><button id="looks" aria-pressed="true">Styles</button><button id="edit" aria-pressed="false">Transcript</button></nav>
 <div id="intro" hidden></div>
 <div id="people" hidden>
  <div class="peopleHead"><strong id="peopleTitle"></strong><button id="newPerson"></button></div>
+ <div id="framingChoices" class="mode-pills"></div>
+ <div id="splitEditor" hidden></div>
  <div class="peopleColumns"><div>
  <div id="sourceView"><canvas id="wide" width="640" height="360"></canvas><div id="cropOverlay" hidden></div><div id="pins"></div></div>
  <div id="reframeBar" hidden></div>
@@ -478,7 +476,7 @@ const STRINGS={
   allowSplitSetting:'Suggest split screen when both speak',
   exportFolder:'Export folder',saveTo:'Save to',choose:'Choose…',open:'Open',desktop:'Desktop',
   playPause:'Play or pause',playhead:'Playhead',
-  tabPeople:'People',peopleTitle:'People · {n}',
+  tabPeople:'Framing',peopleTitle:'People · {n}',
   peopleHint:'Edit names below. Reframe any person on the video or select another label to swap identities.',
   placeNew:'Click a face in the original video to add someone to this view.',
   placeExisting:'Click a face to place this person in this view, or click a name on the video to assign that seat.',
@@ -487,13 +485,13 @@ const STRINGS={
   reframeViewHint:'This framing is kept for this person across all shots in this camera view.',
   splitReframeHint:'Drag the box or corners on the video to reframe this split panel without changing the person’s single-shot framing.',
   reframeTitle:'Reframing · {name}',
-  reframe:'Reframe',reframeVisual:'Reframe on video',resetFraming:'Reset framing',done:'Done',
+  reframe:'Reframe',reframeVisual:'Edit framing',resetFraming:'Reset framing',done:'Done',
   zoom:'Zoom',horizontal:'Horizontal',vertical:'Vertical',customCrop:'Custom',
   excluded:'Excluded',offView:'Outside this view',shotCount:'{n} shots',
   linkHere:'Place here',place:'Position',exclude:'Remove',restore:'Restore',confirmRemove:'Remove person',
   removeInfo:'Remove {name}? {n} shots may change. The next available person will be used, or a center crop if none remain. Audio stays intact.',
   centerCrop:'Center',topPerson:'Top',bottomPerson:'Bottom',swapPair:'Swap top and bottom',
-  tabStyles:'Styles',tabTranscript:'Transcript',tabFraming:'Framing',tabExport:'Export',
+  tabStyles:'Styles',tabTranscript:'Transcript',tabFraming:'Edit',tabExport:'Export',
   filterAll:'All styles',filterEnergetic:'Energetic',filterEditorial:'Editorial',
   size:'Size',sizeSmall:'Small',sizeMedium:'Medium',sizeLarge:'Large',
   safeZone:'Caption safe zone',guides:'Show guides',fitCaptions:'Fit captions',guideTip:'Approximate platform controls · Preview only',fitTip:'Fit captions to the selected area in preview and export',
@@ -552,7 +550,7 @@ const STRINGS={
   allowSplitSetting:'Sugerir pantalla dividida cuando hablan ambas',
   exportFolder:'Carpeta de exportación',saveTo:'Guardar en',choose:'Cambiar…',open:'Abrir',desktop:'Escritorio',
   playPause:'Reproducir o pausar',playhead:'Cabezal de reproducción',
-  tabPeople:'Personas',peopleTitle:'Personas · {n}',
+  tabPeople:'Encuadres',peopleTitle:'Personas · {n}',
   peopleHint:'Edita los nombres abajo. Reencuadra a cada persona en el vídeo o elige otra etiqueta para intercambiar identidades.',
   placeNew:'Haz clic en una cara del vídeo original para añadir a alguien a esta vista.',
   placeExisting:'Haz clic en una cara para situar a esta persona en esta vista o en un nombre del vídeo para asignarle ese lugar.',
@@ -561,13 +559,13 @@ const STRINGS={
   reframeViewHint:'Este encuadre se mantiene para esta persona en todos los planos de esta vista.',
   splitReframeHint:'Arrastra el recuadro o las esquinas en el vídeo para reencuadrar este panel doble sin cambiar el plano individual.',
   reframeTitle:'Reencuadrando · {name}',
-  reframe:'Reencuadrar',reframeVisual:'Reencuadrar en vídeo',resetFraming:'Restablecer encuadre',done:'Listo',
+  reframe:'Reencuadrar',reframeVisual:'Editar encuadre',resetFraming:'Restablecer encuadre',done:'Listo',
   zoom:'Zoom',horizontal:'Horizontal',vertical:'Vertical',customCrop:'Manual',
   excluded:'Excluida',offView:'Fuera de esta vista',shotCount:'{n} planos',
   linkHere:'Situar aquí',place:'Situar',exclude:'Quitar',restore:'Restaurar',confirmRemove:'Quitar persona',
   removeInfo:'¿Quitar a {name}? Pueden cambiar {n} planos. Se usará otra persona disponible o el centro si no queda nadie. El audio se conserva.',
   centerCrop:'Centro',topPerson:'Arriba',bottomPerson:'Abajo',swapPair:'Intercambiar arriba y abajo',
-  tabStyles:'Estilos',tabTranscript:'Transcripción',tabFraming:'Encuadre',tabExport:'Exportar',
+  tabStyles:'Estilos',tabTranscript:'Transcripción',tabFraming:'Montaje',tabExport:'Exportar',
   filterAll:'Todos',filterEnergetic:'Dinámicos',filterEditorial:'Editoriales',
   size:'Tamaño',sizeSmall:'Pequeño',sizeMedium:'Mediano',sizeLarge:'Grande',
   safeZone:'Zona segura de subtítulos',guides:'Mostrar guías',fitCaptions:'Ajustar subtítulos',guideTip:'Controles aproximados · Solo en la vista previa',fitTip:'Ajustar subtítulos a la zona seleccionada en la vista previa y la exportación',
@@ -599,7 +597,7 @@ const STRINGS={
   confCoverage:'Uno de los asientos desaparece en partes del clip. El encuadre automático prioriza a la persona visible; los cambios manuales prevalecen.',
   cutHere:'+ Cortar aquí (X)',resetAuto:'Restablecer auto',zoomFit:'Ajustar',
   shots:'Planos',left:'Izquierda',right:'Derecha',splitMode:'Doble ⬓',splitShort:'Doble',
-  shotLabel:'Plano {n}',jumpTo:'Ir aquí',splitThisShot:'Dividir plano',
+  shotLabel:'Tramo {n}',jumpTo:'Ir aquí',splitThisShot:'Dividir plano',
   startCut:'Corte inicial',remove:'Quitar plano',preview:'Previsualizar',
   framingHelp:'Haz clic en la regla superior para mover la reproducción. Haz clic en un plano para seleccionarlo, pulsa X para cortar en el cabezal, arrastra tiradores, pellizca para zoom o pulsa Espacio.',
   moveBetweenCuts:'Coloca el cabezal dentro de un plano para añadir un corte.',
@@ -775,7 +773,7 @@ $('#closeSettings').onclick=closeSettings;
 $('#settingsModal').onclick=e=>{if(e.target===$('#settingsModal'))closeSettings()};
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&!$('#settingsModal').hidden){closeSettings();return}
- if(e.key==='Escape'&&placing!==null&&d){placing=null;renderPeople(layoutAt(currentFrame()));redraw(true);return}
+ if(e.key==='Escape'&&(placing!==null||editingPair)&&d){closeSplitEditor();placing=null;renderPeople(layoutAt(currentFrame()));redraw(true);return}
  if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||!$('#settingsModal').hidden||!d||busy)return;
  const el=document.activeElement,tag=el?.tagName;
  const textInput=tag==='TEXTAREA'||el?.isContentEditable||(tag==='INPUT'&&!['range','checkbox','radio','button','color'].includes(el.type));
@@ -1122,6 +1120,9 @@ function onVideoSeeked(){
 // visible. Use the presented picture's timestamp for both crop and draw.
 let pictureTime=null,pictureId=null,volTimer=0,playPending=0,lastRafAt=0,fallbackTimer=0;
 function stopVolumeFade(){if(volTimer){clearTimeout(volTimer);volTimer=0}}
+// Spread a live seek over several output buffers so WebKit can apply the
+// gain reduction before it discards the old audio at the seek boundary.
+const seekFadeMs=48;
 function fadeVolume(target,ms,seq){
  stopVolumeFade();
  if(!activeV)return Promise.resolve();
@@ -1135,7 +1136,7 @@ function fadeVolume(target,ms,seq){
    if(seq!==playSeq){resolve();return}
    n++;
    const p=Math.min(1,Math.max((performance.now()-t0)/ms,n/steps));
-   const k=inward?p*p:1-(1-p)*(1-p);
+   const k=inward?p*p:p;
    activeV.volume=Math.max(0,Math.min(1,from+(target-from)*k));
    if(p<1)volTimer=setTimeout(step,4);
    else resolve()
@@ -1224,7 +1225,7 @@ function tick(){
 }
 async function playFrom(fromTime,stopAt=null){
  if(!d)return;
- if(placing!==null){placing=null;if(!$('#people').hidden&&d.people)renderPeople(layoutAt(currentFrame()))}
+ if(placing!==null||editingPair){closeSplitEditor();placing=null;if(!$('#people').hidden&&d.people)renderPeople(layoutAt(currentFrame()))}
  const wasLive=playing&&!activeV.paused;
  const seq=++playSeq;
  const startT=Math.max(0,Math.min(clipDur()-0.005,fromTime));
@@ -1239,7 +1240,7 @@ async function playFrom(fromTime,stopAt=null){
  try{
   if(wasLive){
    // Fade out smoothly before jumping while keeping the CoreAudio stream open.
-   await fadeVolume(.01,18,seq);
+   await fadeVolume(.01,seekFadeMs,seq);
    if(seq!==playSeq||!playing)return;
    activeV.volume=.01;
   }else{
@@ -1260,7 +1261,9 @@ async function playFrom(fromTime,stopAt=null){
   if(seq!==playSeq||!playing)return;
   if(initialVolume<1){
    const finishFade=()=>{if(seq===playSeq&&playing)fadeVolume(1,40,seq)};
-   if(activeV.seeking)waitSeekReady(seq).then(finishFade);
+   // A live seek can resolve play() while old audio is still queued.
+   if(wasLive)setTimeout(finishFade,200);
+   else if(activeV.seeking)waitSeekReady(seq).then(finishFade);
    else finishFade()
   }
  }catch(e){
@@ -1502,7 +1505,6 @@ function initPeople(meta){
   return base
  });
  for(const v of meta.views){
-  v.shotPairs=Array.isArray(v.shotPairs)?v.shotPairs.filter(pair=>Array.isArray(pair)&&pair.length===2&&pair[0]!==pair[1]&&pair.every(Number.isInteger)):[]
   if(v.splitCrops&&typeof v.splitCrops==='object'&&!Array.isArray(v.splitCrops)){
    const clean={};
    for(const [key,val] of Object.entries(v.splitCrops)){
@@ -1795,6 +1797,7 @@ $('#wide').onclick=e=>{
  placePerson(view,x,y)
 };
 function choosePlacement(id){
+ closeSplitEditor();
  pausePlayer();placing=placing===id?null:id;
  renderPeople(layoutAt(currentFrame()));
  drawPeople(currentFrame());
@@ -1802,7 +1805,7 @@ function choosePlacement(id){
 }
 function openVisualReframe(id,frame){
  tab(false,false,true);
- pausePlayer(frame/d.fps);
+ pausePlayer(frame===currentFrame()?null:frame/d.fps);
  placing=id;
  renderPeople(layoutAt(currentFrame()));
  drawPeople(currentFrame());
@@ -1810,11 +1813,13 @@ function openVisualReframe(id,frame){
 }
 $('#newPerson').onclick=()=>choosePlacement(d.people.length);
 function renderPeople(view){
+ if(shownView!==view)closeSplitEditor();
  shownView=view;wideTime=null;
+ renderFramingChoices(view);
  const count=d.people.filter(p=>p.active).length;
  const editingSeat=activeReframeSeat(view);
  $('#peopleTitle').textContent=tr('peopleTitle',{n:count});
- $('#newPerson').textContent=tr(placing===null?'addSpeaker':'cancel');
+ $('#newPerson').textContent=tr(placing===d.people.length?'cancel':'addSpeaker');
  $('#sourceView').classList.toggle('placing',placing!==null&&editingSeat<0);
  $('#placeHint').textContent=tr(placing===null?'peopleHint':placing===d.people.length?'placeNew':editingSeat>=0?'reframeHint':'placeExisting');
  const times=$('#viewTimes'),pins=$('#pins'),list=$('#peopleList');
@@ -1845,7 +1850,7 @@ function renderPeople(view){
    if(pin)pin.textContent=personName(id);
    scheduleSave()
   };
-  input.onchange=()=>{input.value=personName(id);renderShots();transcript();save()};
+  input.onchange=()=>{input.value=personName(id);renderFramingChoices(view);renderShots();transcript();save()};
   const detail=document.createElement('small');
   detail.textContent=personDetailText(view,id,counts);
   info.append(input,detail);
@@ -2131,12 +2136,51 @@ function pairsFor(view){
  const ids=available(view).map(k=>view.ids[k])
  if(ids.length<2)return []
  const base=pairSeats(view).map(k=>view.ids[k])
- return [base,...(view.shotPairs||[]).filter(pair=>pair.every(id=>ids.includes(id))&&pair.join()!==base.join())]
+ const pairs=[base];
+ for(const a of ids)for(const b of ids){
+  if(a!==b&&(a!==base[0]||b!==base[1]))pairs.push([a,b])
+ }
+ return pairs
 }
-function rememberPair(view,pair){
- if(!pair)return
- const prev=view.shotPairs??=[]
- if(!prev.some(p=>p.join()===pair.join()))prev.push([...pair])
+let editingPair=null;
+function closeSplitEditor(){
+ editingPair=null;
+ $('#splitEditor').replaceChildren();
+ $('#splitEditor').hidden=true;
+ $('.peopleColumns').hidden=false
+}
+function renderFramingChoices(view){
+ const choices=$('#framingChoices');
+ choices.replaceChildren();
+ function add(label,color,active,select){
+  const button=makeButton(label,select);
+  button.style.setProperty('--tone',color);
+  button.setAttribute('aria-pressed',active);
+  choices.append(button)
+ }
+ for(const k of available(view)){
+  const id=view.ids[k];
+  add(personName(id),d.people[id].color,placing===id,()=>choosePlacement(id))
+ }
+ for(const pair of pairsFor(view)){
+  add(tr('splitShort')+' · '+splitLabel(view,pair),'#ffcb78',editingPair?.join()===pair.join(),()=>openSplitEditor(pair,currentFrame()))
+ }
+}
+function openSplitEditor(pair,frame){
+ tab(false,false,true);
+ pausePlayer(frame===currentFrame()?null:frame/d.fps);
+ editingPair=pair;
+ splitPanelSlot=0;
+ $('.peopleColumns').hidden=true;
+ $('#splitEditor').hidden=false;
+ renderFramingChoices(layoutAt(frame));
+ renderSplitEditor();
+ redraw(true)
+}
+function renderSplitEditor(){
+ const box=$('#splitEditor'),view=layoutAt(currentFrame());
+ box.replaceChildren();
+ splitReframeControls(box,view,pairSeats(view,editingPair))
 }
 function pairControls(box,view,shot){
  const seats=available(view);
@@ -2145,7 +2189,7 @@ function pairControls(box,view,shot){
  const row=document.createElement('div');row.className='pairRow';
  if(!shot)row.append(fmt(view.frame/d.fps)+' · ');
  const applyPair=next=>{
-  if(shot){rememberPair(view,pair);rememberPair(view,next);shot[2]=next}else view.pair=next;
+  if(shot)shot[2]=next;else view.pair=next;
   if(!shot)pausePlayer(view.frame/d.fps);
   changeShots()
  };
@@ -2165,16 +2209,17 @@ function pairControls(box,view,shot){
  const swapBtn=makeButton('⇅',()=>applyPair([pair[1],pair[0]]),'swapPair');
  swapBtn.title=tr('swapPair');swapBtn.setAttribute('aria-label',tr('swapPair'));
  row.append(selects[0][0],selects[0][1],swapBtn,selects[1][0],selects[1][1]);
+ if(!shot)row.append(makeButton(tr('reframeVisual'),()=>openSplitEditor(pair,layoutAt(currentFrame())===view?currentFrame():view.frame),'openReframe'));
  box.append(row)
 }
 function drawSplitSource(){
- const canvas=$('#shotInspector .split-wide');
+ const canvas=$('#splitEditor .split-wide');
  if(!canvas||!activeV?.videoWidth||activeV.readyState<2)return;
  const w=640,h=Math.round(w*activeV.videoHeight/activeV.videoWidth);
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
  canvas.getContext('2d').drawImage(activeV,0,0,w,h)
 }
-function splitReframeControls(box,view,seats,frame){
+function splitReframeControls(box,view,seats){
  if(seats.length<2||seats[0]==null||seats[1]==null)return;
  const wrap=document.createElement('div');wrap.className='split-reframe';
  const tabs=document.createElement('div');tabs.className='split-panel-tabs';
@@ -2186,7 +2231,7 @@ function splitReframeControls(box,view,seats,frame){
   const dot=document.createElement('span');dot.className='split-panel-dot';dot.style.setProperty('--pc',color);
   const txt=document.createElement('span');txt.textContent=tr(labelKey)+' · '+(id!=null?personShortName(id):'');
   b.append(dot,txt);
-  b.onclick=()=>{splitPanelSlot=slot;renderInspector()};
+  b.onclick=()=>{splitPanelSlot=slot;renderSplitEditor()};
   return b
  };
  tabs.append(mkTab(0,'topPerson'),mkTab(1,'bottomPerson'));
@@ -2205,7 +2250,7 @@ function splitReframeControls(box,view,seats,frame){
  otherBox.style.setProperty('--pc',otherColor);
  const otherTag=document.createElement('span');otherTag.className='split-box-tag';otherTag.textContent=otherLabel;
  otherBox.append(otherTag);
- otherBox.onclick=e=>{e.stopPropagation();splitPanelSlot=1-activeSlot;renderInspector()};
+ otherBox.onclick=e=>{e.stopPropagation();splitPanelSlot=1-activeSlot;renderSplitEditor()};
 
  const boxEl=document.createElement('div');boxEl.className='cropBox split-crop-box';
  boxEl.style.setProperty('--pc',activeColor);
@@ -2254,7 +2299,6 @@ function splitReframeControls(box,view,seats,frame){
   ySlider.disabled=yOff;yRow.style.opacity=yOff?'.48':'';
   resetBtn.disabled=!st.custom
  };
- const ensureOnShot=()=>{if(!fullSplit&&shotIndex()!==selectedShot)pausePlayer(frame/d.fps)};
 
  for(const [cls,sx,sy] of [['nw',-1,-1],['ne',1,-1],['sw',-1,1],['se',1,1]]){
   const h=document.createElement('div');h.className='cropHandle '+cls;
@@ -2283,7 +2327,7 @@ function splitReframeControls(box,view,seats,frame){
     const newCx=ax+sx*newW/2;
     const newTop=sy>0?ay:(ay-newH);
     setSplitPanel(view,k,{x:newCx,y:newTop+0.42*newH,zoom:newZ},otherCenter);
-    follow=true;ensureOnShot();syncSplit();redraw()
+    follow=true;syncSplit();redraw()
    };
    const onUp=()=>{
     boxEl.classList.remove('dragging');
@@ -2309,7 +2353,7 @@ function splitReframeControls(box,view,seats,frame){
    if(Math.abs(ev.clientX-startX)>2||Math.abs(ev.clientY-startY)>2)moved=true;
    const nextTop=Math.max(0,Math.min(start.maxTop,start.srcTop+dy));
    setSplitPanel(view,k,{x:start.effX+dx,y:nextTop+0.42*start.visH,zoom:start.zoom},otherCenter);
-   follow=true;ensureOnShot();syncSplit();redraw()
+   follow=true;syncSplit();redraw()
   };
   const onUp=()=>{
    boxEl.classList.remove('dragging');
@@ -2323,7 +2367,7 @@ function splitReframeControls(box,view,seats,frame){
   const st=splitPanelState(view,k,otherCenter);
   const nextZ=Math.max(st.base,Math.min(3,st.zoom*Math.exp(-e.deltaY*0.004)));
   setSplitPanel(view,k,{zoom:nextZ},otherCenter);
-  follow=true;ensureOnShot();syncSplit();redraw();scheduleSave()
+  follow=true;syncSplit();redraw();scheduleSave()
  },{passive:false});
  wide.onclick=e=>{
   const rect=wide.getBoundingClientRect();
@@ -2332,7 +2376,7 @@ function splitReframeControls(box,view,seats,frame){
   const st=splitPanelState(view,k,otherCenter);
   const nextTop=Math.max(0,Math.min(st.maxTop,py-0.42*st.visH));
   setSplitPanel(view,k,{x:px,y:nextTop+0.42*st.visH,zoom:st.zoom},otherCenter);
-  follow=true;ensureOnShot();syncSplit();redraw();save()
+  follow=true;syncSplit();redraw();save()
  };
  overlay.append(otherBox,boxEl);
  srcWrap.append(wide,overlay);
@@ -2342,21 +2386,21 @@ function splitReframeControls(box,view,seats,frame){
   const st=splitPanelState(view,k,otherCenter);
   const nextZ=Math.min(3,st.base*Number(zSlider.value)/100);
   setSplitPanel(view,k,{zoom:nextZ},otherCenter);
-  follow=true;ensureOnShot();syncSplit();redraw();scheduleSave()
+  follow=true;syncSplit();redraw();scheduleSave()
  };
  zSlider.onchange=()=>save();
  xSlider.oninput=()=>{
   const st=splitPanelState(view,k,otherCenter);
   const nextX=st.minX+(st.maxX-st.minX)*(Number(xSlider.value)/1000);
   setSplitPanel(view,k,{x:nextX},otherCenter);
-  follow=true;ensureOnShot();syncSplit();redraw();scheduleSave()
+  follow=true;syncSplit();redraw();scheduleSave()
  };
  xSlider.onchange=()=>save();
  ySlider.oninput=()=>{
   const st=splitPanelState(view,k,otherCenter);
   const nextTop=st.maxTop*(Number(ySlider.value)/1000);
   setSplitPanel(view,k,{y:nextTop+0.42*st.visH},otherCenter);
-  follow=true;ensureOnShot();syncSplit();redraw();scheduleSave()
+  follow=true;syncSplit();redraw();scheduleSave()
  };
  ySlider.onchange=()=>save();
  zRow.append(tr('zoom'),zSlider,zVal);
@@ -2382,8 +2426,6 @@ function renderInspector(){
   const note=document.createElement('p');note.textContent=tr('fullSplitNote');
   box.append(head,note);
   for(const view of d.views)pairControls(box,view);
-  const curView=layoutAt(currentFrame());
-  splitReframeControls(box,curView,pairSeats(curView,curView.pair),curView.frame);
   return
  }
  selectedShot=Math.max(0,Math.min(shots.length-1,selectedShot));
@@ -2396,12 +2438,10 @@ function renderInspector(){
 
  const pills=document.createElement('div');pills.className='mode-pills';
  const view=layoutAt(frame);
- const seats=available(view),ids=seats.map(k=>view.ids[k])
+ const seats=available(view)
  const current=side===2?pairSeats(view,shots[i][2]).map(k=>view.ids[k]):null
- for(const shot of shots)if(shot[1]===2&&layoutAt(shot[0])===view)rememberPair(view,shot[2])
  const pairs=pairsFor(view)
  function useShot(mode,pair){
-  if(pair)rememberPair(view,pair)
   shots[i]=pair?[frame,2,[...pair]]:[frame,mode];follow=true
   if(shotIndex()!==i)pausePlayer(frame/d.fps)
   changeShots()
@@ -2415,86 +2455,12 @@ function renderInspector(){
  seats.forEach(k=>option(speakerMode(k)))
  pairs.forEach(pair=>option(2,pair))
  box.append(pills)
- const left=ids.flatMap(a=>ids.filter(b=>a!==b).map(b=>[a,b])).filter(p=>!pairs.some(q=>p.join()===q.join()))
- if(left.length){
-  const choices=document.createElement('div');choices.className='shotChoices';choices.hidden=true
-  const add=makeButton(activeLang==='es'?'+ Añadir plano':'+ Add shot',()=>{
-   choices.hidden=!choices.hidden;add.setAttribute('aria-expanded',!choices.hidden)
-  },'add-shot')
-  add.setAttribute('aria-expanded',false);pills.append(add)
-  for(const [a,b] of left){
-   const el=makeButton('',()=>useShot(2,[a,b]),'pairChoice')
-   for(const [j,id] of [a,b].entries()){
-    const line=document.createElement('span'),role=document.createElement('small')
-    role.textContent=tr(j?'bottomPerson':'topPerson')
-    line.append(role,personName(id));line.style.setProperty('--person',d.people[id].color);el.append(line)
-   }
-   choices.append(el)
-  }
-  box.append(choices)
- }
- if(side===2){pairControls(box,view,shots[i]);splitReframeControls(box,view,pairSeats(view,shots[i][2]),frame)}
- if(side>=0&&side!==2){
-  const k=speakerIndex(side),personId=view.ids?.[k];
-  const row=document.createElement('label');row.className='split-zoom-row';
-  const slider=document.createElement('input'),value=document.createElement('output');
-  slider.type='range';slider.min=0;slider.max=1000;slider.step=1;
-  slider.value=Math.round(modeForSide(side,frame).center*1000);
-  const zRow=document.createElement('label');zRow.className='split-zoom-row';
-  const zSlider=document.createElement('input'),zVal=document.createElement('output');
-  zSlider.type='range';zSlider.min=100;zSlider.max=300;zSlider.step=1;zSlider.className='insp-zoom';
-  const yRow=document.createElement('label');yRow.className='split-zoom-row';
-  const ySlider=document.createElement('input'),yVal=document.createElement('output');
-  ySlider.type='range';ySlider.min=0;ySlider.max=1000;ySlider.step=1;ySlider.className='insp-y';
-  const reframeRow=document.createElement('div');reframeRow.className='reframe-actions';
-  const visualBtn=makeButton(tr('reframeVisual'),()=>{if(personId!=null)openVisualReframe(personId,frame)},'openReframe');
-  const resetBtn=makeButton(tr('resetFraming'),()=>{
-   resetSeatFraming(view,k);
-   shownView=null;syncControls();redraw(true);save()
-  },'resetFraming');
-  const syncControls=()=>{
-   const z=seatZoom(view,k),cy=seatCropY(view,k);
-   slider.value=String(Math.round((view.centers[k]??.5)*1000));
-   value.textContent=(Number(slider.value)/10).toFixed(1)+'%';
-   zSlider.value=String(Math.round(z*100));
-   zVal.textContent=zSlider.value+'%';
-   ySlider.value=String(Math.round(cy*1000));
-   yVal.textContent=(Number(ySlider.value)/10).toFixed(1)+'%';
-   const yOff=z<=1.001;
-   ySlider.disabled=yOff;
-   yRow.style.opacity=yOff?'.48':'';
-   resetBtn.disabled=!isSeatReframed(view,k)
-  };
-  syncControls();
-  slider.oninput=()=>{
-   view.centers[k]=Number(slider.value)/1000;
-   follow=true;
-   if(shotIndex()!==i)pausePlayer(frame/d.fps);
-   syncControls();redraw();scheduleSave()
-  };
-  slider.onchange=()=>save();
-  zSlider.oninput=()=>{
-   setSeatZoom(view,k,Number(zSlider.value)/100);
-   follow=true;
-   if(shotIndex()!==i)pausePlayer(frame/d.fps);
-   syncControls();redraw();scheduleSave()
-  };
-  zSlider.onchange=()=>save();
-  ySlider.oninput=()=>{
-   setSeatPosition(view,k,view.centers[k],Number(ySlider.value)/1000);
-   follow=true;
-   if(shotIndex()!==i)pausePlayer(frame/d.fps);
-   syncControls();redraw();scheduleSave()
-  };
-  ySlider.onchange=()=>save();
-  row.append(tr('position'),slider,value);
-  zRow.append(tr('zoom'),zSlider,zVal);
-  yRow.append(tr('vertical'),ySlider,yVal);
-  if(personId!=null)reframeRow.append(visualBtn);
-  reframeRow.append(resetBtn);
-  const hint=document.createElement('p');hint.textContent=tr(d.views.length<2?'reframeClipHint':'reframeViewHint');
-  box.append(row,zRow,yRow,reframeRow,hint)
- }
+ if(current)pairControls(box,view,shots[i]);
+ if(side>=0)box.append(makeButton(tr('reframeVisual'),()=>{
+  const at=shotIndex()===i&&layoutAt(currentFrame())===view?currentFrame():frame;
+  if(current)openSplitEditor(current,at);
+  else openVisualReframe(view.ids[speakerIndex(side)],at)
+ },'openReframe'));
 
  if(i>0){
   const nudge=document.createElement('div');nudge.className='cut-nudge';
@@ -2602,6 +2568,7 @@ function renderShots(){
   const durEl=document.createElement('small');durEl.textContent=((end-frame)/d.fps).toFixed(1)+'s';
   clip.append(name,durEl);
   clip.onclick=()=>{
+   if(!$('#people').hidden)tab(false,true);
    pausePlayer(frame/d.fps);selectedShot=i;renderInspector();updatePlayheadUI()
   };
   clip.ondblclick=e=>{
@@ -2672,7 +2639,7 @@ $('#tlRuler').onpointerdown=e=>{
   previewEnd=null;
   $('#clock').textContent=fmt(playhead)+' / '+fmt(clipDur());
   updatePlayheadUI();
-  fadeVolume(.01,18,playSeq);
+  fadeVolume(.01,seekFadeMs,playSeq);
   ruler.onpointermove=ev=>{
    if(!dragging&&Math.abs(ev.clientX-startX)>4){
     dragging=true;
@@ -2740,26 +2707,11 @@ function previewReframeTarget(clientY=null){
   const view=layoutAt(currentFrame()),k=activeReframeSeat(view);
   if(k>=0)return {view,k,id:placing,inPeople:true}
  }
- if(!$('#framing').hidden&&(fullSplit||follow||d.marked)){
-  const frame=currentFrame(),view=layoutAt(frame);
-  const activeShot=shots.findLast(x=>x[0]<=frame)||shots[0]||[0,0];
-  const req=fullSplit?2:(follow?activeShot[1]:(shots[0]?.[1]===2?0:(shots[0]?.[1]??0)));
-  const side=chosenSide(req,view);
-  if(side===2){
-   const seats=pairSeats(view,fullSplit?view.pair:activeShot[2]);
-   if(seats.length===2&&seats[0]!=null&&seats[1]!=null){
-    let slot=splitPanelSlot===1?1:0;
-    if(clientY!==null){
-     const rect=$('figure').getBoundingClientRect();
-     slot=(clientY-rect.top)>=rect.height/2?1:0
-    }
-    return {view,k:seats[slot],otherK:seats[1-slot],slot,split:true,inPeople:false}
-   }
-  }
-  if(side>=0&&side!==2){
-   const k=speakerIndex(side);
-   return {view,k,id:view.ids?.[k]??null,inPeople:false}
-  }
+ if(editingPair){
+  const view=layoutAt(currentFrame()),seats=pairSeats(view,editingPair);
+  const rect=$('figure').getBoundingClientRect();
+  const slot=clientY===null?splitPanelSlot:Number(clientY-rect.top>=rect.height/2);
+  return {view,k:seats[slot],otherK:seats[1-slot],slot,split:true,inPeople:true}
  }
  return null
 }
@@ -2781,10 +2733,15 @@ function redraw(force=false){
  if(activeV.readyState>=2&&activeV.videoWidth&&!activeV.seeking&&
     (!playing||pictureId===null||pictureTime!==null)){
   if(singleShot&&!$('#framing').hidden)drawSingleSource();
-  else if(!playing&&!$('#framing').hidden)drawSplitSource();
+  else if(!playing&&editingPair)drawSplitSource();
   const time=pictureTime??activeV.currentTime;
   const frame=Math.min(d.frames-1,Math.floor(time*d.fps+1e-6));
-  const mode=reframeTarget?{kind:'single',center:reframeTarget.view.centers[reframeTarget.k],zoom:seatZoom(reframeTarget.view,reframeTarget.k),y:seatCropY(reframeTarget.view,reframeTarget.k)}:effectiveModeAt(frame);
+  let mode;
+  if(editingPair&&!playing)mode=modeForSide(2,currentFrame(),editingPair);
+  else if(reframeTarget){
+   const {view,k}=reframeTarget;
+   mode=modeForSide(speakerMode(k),view.frame)
+  }else mode=effectiveModeAt(frame);
   const modeSig=mode.kind==='split'?('s|'+mode.top+'|'+mode.bottom+'|'+mode.zoom+'|'+(mode.zoomBot??mode.zoom)+'|'+mode.faceYTop+'|'+mode.faceYBot):('1|'+mode.center+'|'+(mode.zoom??1)+'|'+(mode.y??.5));
   const footSig=time+'|'+modeSig+'|'+film.width+'x'+film.height;
   if(force||footSig!==lastFootageSig){
@@ -2837,7 +2794,7 @@ $('figure').onpointerdown=e=>{
  const startX=e.clientX,startY=e.clientY;
  let moved=false;
  if(target.split){
-  if(splitPanelSlot!==target.slot){splitPanelSlot=target.slot;renderInspector()}
+  if(splitPanelSlot!==target.slot){splitPanelSlot=target.slot;renderSplitEditor()}
   const otherCenter=target.view.centers[target.otherK];
   const start=splitPanelState(target.view,target.k,otherCenter);
   const panelH=Math.max(1,rect.height/2);
@@ -2850,7 +2807,7 @@ $('figure').onpointerdown=e=>{
    const dy=(ev.clientY-startY)/panelH;
    const nextTop=Math.max(0,Math.min(start.maxTop,start.srcTop-dy*start.visH));
    setSplitPanel(target.view,target.k,{x:start.effX-dx*start.visW,y:nextTop+0.42*start.visH,zoom:start.zoom},otherCenter);
-   follow=true;renderInspector();redraw()
+   follow=true;renderSplitEditor();redraw()
   };
   const onUp=()=>{
    fig.classList.remove('dragging');
@@ -2870,8 +2827,7 @@ $('figure').onpointerdown=e=>{
   const dy=(ev.clientY-startY)/Math.max(1,rect.height);
   setSeatPosition(target.view,target.k,start.cx-dx*start.visW,start.z>1.001?start.cy-dy*start.visH:start.cy);
   if(target.single)redraw();
-  else if(target.inPeople){ensureFollowOnReframe();syncReframeUI(target.view,target.k,target.id)}
-  else{follow=true;renderInspector();redraw()}
+  else{ensureFollowOnReframe();syncReframeUI(target.view,target.k,target.id)}
  };
  const onUp=()=>{
   fig.classList.remove('dragging');
@@ -2892,7 +2848,7 @@ $('figure').addEventListener('wheel',e=>{
   const st=splitPanelState(target.view,target.k,otherCenter);
   const nextZ=Math.max(st.base,Math.min(3,st.zoom*Math.exp(-e.deltaY*0.004)));
   setSplitPanel(target.view,target.k,{zoom:nextZ},otherCenter);
-  follow=true;renderInspector();redraw();scheduleSave();
+  follow=true;renderSplitEditor();redraw();scheduleSave();
   return
  }
  const nextZ=seatZoom(target.view,target.k)*Math.exp(-e.deltaY*0.004);
@@ -2900,8 +2856,7 @@ $('figure').addEventListener('wheel',e=>{
   const slider=$('#singleZoom');slider.value=nextZ;slider.oninput({target:slider});return
  }
  setSeatZoom(target.view,target.k,nextZ);
- if(target.inPeople){ensureFollowOnReframe();syncReframeUI(target.view,target.k,target.id)}
- else{follow=true;renderInspector();redraw()}
+ ensureFollowOnReframe();syncReframeUI(target.view,target.k,target.id);
  scheduleSave()
 },{passive:false});
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -2976,7 +2931,8 @@ function gallery(){
  syncGalleryAnimation()
 }
 function tab(edit,focus=false,people=false){
- const wasPlacing=placing!==null;
+ const wasPlacing=placing!==null||editingPair!==null;
+ closeSplitEditor();
  $('#people').hidden=!people;$('#peopleTab').setAttribute('aria-pressed',people);
  placing=null;shownView=null;
  if(people)drawPeople(currentFrame());
