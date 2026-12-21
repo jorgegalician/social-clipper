@@ -2,6 +2,7 @@
 import array
 import json
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -38,6 +39,8 @@ def verify_overlay(root):
     payload = json.loads((root/'apply.json').read_text())
     require(payload['cuts'] == [[0,.3],[54,.7],[120,'split',.3,.7,.6328125,.28,.28]], 'Unexpected Resolve cuts')
     require(payload['edits']['groups'][0]['text'] == 'Green sky.', 'Wrong transcript in apply')
+    require(bool(re.fullmatch(r'SC \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}', payload.get('timelineName') or '')),
+            f"Unexpected timelineName: {payload.get('timelineName')!r}")
     movie = Path(payload['movie'])
     info = json.loads(subprocess.check_output(['/opt/homebrew/bin/ffprobe','-v','error',
                                               '-show_streams','-of','json',str(movie)]))['streams'][0]

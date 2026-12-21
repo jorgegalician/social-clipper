@@ -141,6 +141,10 @@ vm.runInNewContext(runnable + `
   load,
   lock,
   setProgress,
+  defaultOutputName,
+  showDelivery,
+  exportOptions,
+  exportState,
   gallery,
   tab,
   galleryState: () => ({ rafId: galleryRafId, count: galleryItems.length }),
@@ -557,5 +561,34 @@ assert.equal(api.seatZoom(api.restoreLayouts(badZoomClip)[0], 0), 1);
 api.resetSeatFraming(reloadedReframe.views[0], 0);
 assert.equal(api.isSeatReframed(reloadedReframe.views[0], 0), false);
 assert.deepEqual(plain(api.cuts()), [[0, 0.3], [60, 0.7], [120, 0.3]]);
+
+// Test N: output name shows greyed-out default placeholder "SC YYYY-MM-DD HH-MM-SS" and preserves user-typed names
+assert.equal(api.defaultOutputName(new Date(2026, 11, 21, 9, 5, 3)), 'SC 2026-12-21 09-05-03');
+documentStub.querySelector('#auto').checked = true;
+documentStub.querySelector('#videoOut').checked = false;
+api.showDelivery(true);
+const nameInput = documentStub.querySelector('#filename');
+assert.equal(nameInput.value, '');
+assert.match(nameInput.placeholder, /^SC \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}$/);
+assert.equal(api.exportOptions().filename, nameInput.placeholder);
+assert.equal(documentStub.querySelector('#nameField').hidden, false);
+assert.equal(documentStub.querySelector('#videoFields').hidden, true);
+nameInput.value = 'Guest Quote';
+api.showDelivery(false);
+api.showDelivery(true);
+assert.equal(nameInput.value, 'Guest Quote');
+assert.equal(api.exportOptions().filename, 'Guest Quote');
+assert.equal(api.exportOptions('Guest Quote 2').filename, 'Guest Quote 2');
+nameInput.value = '';
+api.showDelivery(true);
+assert.equal(nameInput.value, '');
+assert.match(nameInput.placeholder, /^SC \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}$/);
+assert.equal(api.exportOptions().filename, nameInput.placeholder);
+documentStub.querySelector('#auto').checked = false;
+documentStub.querySelector('#videoOut').checked = false;
+api.exportState();
+assert.equal(documentStub.querySelector('#nameField').hidden, true);
+assert.equal(documentStub.querySelector('#videoFields').hidden, true);
+api.showDelivery(false);
 
 console.log('studio.html JS logic tests OK');

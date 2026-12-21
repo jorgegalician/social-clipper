@@ -386,6 +386,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             payload["style"]=m["style"]
             payload["cuts"]=m["cuts"]
             payload["edits"]=m["edits"]
+            if let timelineName=m["timelineName"] as? String {payload["timelineName"]=timelineName}
             if let options=m["fileOnly"] as? Dict {
                 // This overlay is never imported into Resolve.
                 defer { if isFinish, activeMovie != root { try? fm.removeItem(at: activeMovie) } }

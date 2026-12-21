@@ -326,8 +326,9 @@ body{position:relative;background:#111;color:#eee;font:500 13px SZ,system-ui;--a
 #outputs label{cursor:pointer;font-weight:600}
 #outputs input{margin:0;width:15px;height:15px;accent-color:white}
 #videoFields{display:grid;gap:11px;grid-template-columns:minmax(0,1fr)}
-#delivery #videoFields label,#delivery #videoFields .field{grid-template-columns:84px minmax(0,1fr)}
+#delivery #nameField,#delivery #videoFields label,#delivery #videoFields .field{grid-template-columns:84px minmax(0,1fr)}
 #videoFields select,#filename,#videoFields .path-box{background:#242424;border:1px solid #393939;min-width:0}
+#filename::placeholder{color:#8a8a8a}
 #delivery #exportNote{font-size:12px;color:#aaa;line-height:1.45}
 .dialogActions{justify-content:flex-end;margin-top:3px}
 #delivery #back{background:#262626;border:1px solid #414141}
@@ -430,7 +431,8 @@ select:disabled{opacity:.48;cursor:default}
 <label class="row"><input type="checkbox" id="auto" checked><span id="autoLabel">Save to new timeline</span></label>
 <label class="row"><input type="checkbox" id="videoOut" checked><span id="videoLabel">Export video</span></label>
 </div>
-<div id="videoFields"><label><span id="fileNameLabel">File name</span> <input id="filename" maxlength="75" placeholder="Use timeline name"></label>
+<label id="nameField"><span id="fileNameLabel">Name</span> <input id="filename" maxlength="75" placeholder="SC YYYY-MM-DD HH-MM-SS"></label>
+<div id="videoFields">
 <div class="field"><span class="field-label" id="folderLabel">Save to</span><div class="path-row"><span class="path-box" id="exportDirDisplay"></span><button type="button" id="chooseExportDir">Choose…</button></div></div>
 <label><span id="formatLabel">Format</span> <select id="codec"><option value="h264">H.264 · MP4 · Social</option><option value="hevc">H.265 · MP4 · Compact</option><option value="prores">ProRes 422 HQ · MOV · Editing</option></select></label>
 <label id="quality"><span id="bitrateLabel">Bitrate</span> <select id="rate"><option value="0">Automatic</option><option value="8000">8 Mbps</option><option value="16000">16 Mbps</option></select></label>
@@ -528,7 +530,7 @@ const STRINGS={
   framingHelp:'Click the ruler to seek. Press X to cut or Space to play and pause.',
   moveBetweenCuts:'Move the playhead inside a shot to add a cut.',
   shotTooShort:'This shot is too short to split further.',
-  deliveryHeading:'Export from Resolve',fileName:'File name',fileNamePlaceholder:'Use timeline name',
+  deliveryHeading:'Export from Resolve',fileName:'Name',fileNamePlaceholder:'SC YYYY-MM-DD HH-MM-SS',
   format:'Format',codecH264:'H.264 · MP4 · Social',codecHevc:'H.265 · MP4 · Compact',codecProres:'ProRes 422 HQ · MOV · Editing',
   bitrate:'Bitrate',bitrateAuto:'Automatic',
   autoExport:'Save to new timeline',
@@ -602,7 +604,7 @@ const STRINGS={
   framingHelp:'Haz clic en la regla superior para mover la reproducción. Haz clic en un plano para seleccionarlo, pulsa X para cortar en el cabezal, arrastra tiradores, pellizca para zoom o pulsa Espacio.',
   moveBetweenCuts:'Coloca el cabezal dentro de un plano para añadir un corte.',
   shotTooShort:'Este plano es demasiado corto para dividirlo más.',
-  deliveryHeading:'Exportar desde Resolve',fileName:'Nombre',fileNamePlaceholder:'Usar nombre de la línea de tiempo',
+  deliveryHeading:'Exportar desde Resolve',fileName:'Nombre',fileNamePlaceholder:'SC YYYY-MM-DD HH-MM-SS',
   format:'Formato',codecH264:'H.264 · MP4 · Redes sociales',codecHevc:'H.265 · MP4 · Compacto',codecProres:'ProRes 422 HQ · MOV · Edición',
   bitrate:'Bitrate',bitrateAuto:'Automático',
   autoExport:'Guardar en una nueva línea de tiempo',
@@ -708,7 +710,7 @@ function applyLanguage(){
  $('#videoLabel').textContent=activeLang==='es'?'Exportar vídeo':'Export video'
  $('#back').textContent=activeLang==='es'?'Cancelar':'Cancel'
  $('#fileNameLabel').textContent=tr('fileName');
- $('#filename').placeholder=tr('fileNamePlaceholder');
+ $('#filename').placeholder=defaultNameShown||tr('fileNamePlaceholder');
  $('#folderLabel').textContent=tr('saveTo');
  $('#chooseExportDir').textContent=tr('choose');
 
@@ -2990,10 +2992,19 @@ async function sources(){
  }
  select.value=r.active
 }
+let defaultNameShown='';
+function defaultOutputName(now=new Date()){
+ const p=n=>String(n).padStart(2,'0');
+ return `SC ${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())} ${p(now.getHours())}-${p(now.getMinutes())}-${p(now.getSeconds())}`
+}
+function chosenOutputName(){
+ return $('#filename').value.trim()||defaultNameShown||defaultOutputName()
+}
 function exportState(){
  if(!d)return;
  $('#summary').textContent=d.name+' · '+d.w+' × '+d.h+' · '+d.fps+' fps · '+(d.frames/d.fps).toFixed(2)+' s';
  const video=$('#videoOut').checked, timeline=$('#auto').checked,es=activeLang==='es'
+ $('#nameField').hidden=!video&&!timeline
  $('#videoFields').hidden=!video
  $('#direct').disabled=!video&&!timeline
  $('#direct').textContent=video?tr(timeline?'bothExport':'directExport'):timeline?tr('createReel'):(es?'Continuar':'Continue')
@@ -3009,7 +3020,12 @@ $('#videoOut').onchange=()=>{exportState();updateConfig({exportVideo:$('#videoOu
 $('#codec').onchange=()=>$('#quality').hidden=$('#codec').value==='prores'
 const shade=$('#shade')
 function showDelivery(open){
- if(open){pausePlayer();exportState()}
+ if(open){
+  pausePlayer();
+  defaultNameShown=defaultOutputName();
+  $('#filename').placeholder=defaultNameShown;
+  exportState()
+ }
  shade.hidden=!open
  for(const el of document.querySelectorAll('header,main,footer,#timelineDock,#paneSplitter,#dockSplitter'))el.inert=open
  if(open)$('#auto').focus({preventScroll:true})
@@ -3049,7 +3065,7 @@ async function load(action="load",uid=null){
  try{
   if(!uid)await sources();
   $('#reveal').hidden=true;previewEnd=null;
-  d=await send(action,{uid:uid||$('#source').value,project});dirty=!!d.pending;$('#filename').value='';$('#auto').checked=config.saveTimeline!==false;$('#videoOut').checked=config.exportVideo!==false;
+  d=await send(action,{uid:uid||$('#source').value,project});dirty=!!d.pending;defaultNameShown='';$('#filename').value='';$('#auto').checked=config.saveTimeline!==false;$('#videoOut').checked=config.exportVideo!==false;
   $('#intro').hidden=true;$('nav').hidden=false;$('#dockSplitter').hidden=false;$('#timelineDock').hidden=false;
   singleShot=d.saved?.singleShot===true;
   singleCrop=restoreSingleCrop(d.saved?.singleCrop);
@@ -3088,11 +3104,12 @@ $('#play').onclick=()=>{
  else{playFrom(playhead>=clipDur()-.05?0:playhead)}
 };
 $('#cancel').onclick=()=>cancelled=true;
-function exportOptions(){
- return {filename:$('#filename').value.trim()||d.name,codec:$('#codec').value,rate:+$('#rate').value,exportDir:config.exportDir}
+function exportOptions(name){
+ return {filename:name||chosenOutputName(),codec:$('#codec').value,rate:+$('#rate').value,exportDir:config.exportDir}
 }
 async function apply(timeline,video){
- const options=exportOptions()
+ const chosenName=chosenOutputName()
+ const options=exportOptions(chosenName)
  $('#reveal').hidden=true
  pausePlayer();lock(true);cancelled=false;$('#cancel').hidden=false;
  try{
@@ -3124,8 +3141,9 @@ async function apply(timeline,video){
   if(cancelled){await send('cancel').catch(()=>{});statusKey('cancelled');return}
   $('#cancel').hidden=true;setProgress(null);statusKey('creatingTimeline');
   if(!timeline)statusKey('exporting')
-  const result=await send(captions?'finish':'create',{fileOnly:timeline?null:options,edits:edits(),cuts:appliedCuts,style:captions?styles[index][0]:'Framing'});
+  const result=await send(captions?'finish':'create',{fileOnly:timeline?null:options,timelineName:chosenName,edits:edits(),cuts:appliedCuts,style:captions?styles[index][0]:'Framing'});
   if(!timeline){
+   defaultNameShown='';$('#filename').value='';
    statusKey('exported',{name:result.name,path:shortPath(result.file)})
    $('#reveal').hidden=false
    return
@@ -3134,10 +3152,11 @@ async function apply(timeline,video){
   Object.assign(d,result);dirty=false;updateTitle();await sources();exportState();statusKey('readyInResolve',{name:result.name});
   if(video){
    statusKey('exporting')
-   const out=await send('export',options)
+   const out=await send('export',exportOptions(result.name))
    statusKey('exported',{name:out.name,path:shortPath(out.file)})
    $('#reveal').hidden=false
   }
+  defaultNameShown='';$('#filename').value='';
  }catch(e){await send('cancel').catch(()=>{});status(String(e),true)}
  finally{$('#cancel').hidden=true;lock(false)}
 }

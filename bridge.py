@@ -1,5 +1,5 @@
 """Resolve Studio bridge. Only new duplicate timelines receive tracks."""
-import sys, os, json, subprocess, time, hashlib, uuid, traceback, tempfile
+import sys, os, re, json, subprocess, time, hashlib, uuid, traceback, tempfile
 from pathlib import Path
 from media_tools import media_tool
 import framing, math, render
@@ -388,9 +388,18 @@ def file_only(d):
     require(shots,'Review your framing cuts.')
     return render.local_export(cur,shots,movie,d,tr)
 
+def unique_timeline_name(raw):
+    base=re.sub(r'[\r\n\t]+',' ',str(raw or '')).strip()[:80].strip() or render.default_name()
+    existing={tl.GetName() for i in range(1,p.GetTimelineCount()+1) if (tl:=p.GetTimelineByIndex(i))}
+    if base not in existing:return base
+    for n in range(2,10000):
+        candidate=f'{base} {n}'
+        if candidate not in existing:return candidate
+    raise ValueError(tr('Choose another filename.'))
+
 def apply(d):
     cur,shots,bounds,sw,sh,movie=validate_edits(d)
-    name=('Reel' if cur['marked'] else t.GetName().split(' · SC ')[0].split(' · CS ')[0])+' · SC '+d['style']+' '+time.strftime('%H%M%S')
+    name=unique_timeline_name(d.get('timelineName'))
     orig_timeline=t
     new=pool.CreateEmptyTimeline(name) if cur['marked'] else t.DuplicateTimeline(name)
     require(new,'Could not create a new timeline.')

@@ -164,3 +164,13 @@ class OutputTests(unittest.TestCase):
                                       'fps':30.0,'w':1080,'h':1920,'codec':'h264','rate':0,
                                       'filename':'Clip','exportDir':str(out_dir)})
             self.assertEqual(len(list((root/'Exports').iterdir())),2)
+
+    def test_default_name_and_sanitize_filename(self):
+        import re
+        stamp = render.default_name()
+        self.assertRegex(stamp, r'^SC \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}$')
+        self.assertEqual(render.sanitize_filename('Guest Quote'), 'Guest Quote')
+        self.assertEqual(render.sanitize_filename('SC 2026-12-21 20-38-28'), 'SC 2026-12-21 20-38-28')
+        with mock.patch.object(render, 'default_name', return_value='SC 2026-12-21 20-38-28'):
+            self.assertEqual(render.sanitize_filename(None), 'SC 2026-12-21 20-38-28')
+            self.assertEqual(render.sanitize_filename('   ...  '), 'SC 2026-12-21 20-38-28')

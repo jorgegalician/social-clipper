@@ -342,12 +342,13 @@ async function verifyRestored(check, wait, report) {
   await report('log','PASS draft restored in a fresh process');
   $('#apply').click();
   check(!shade.hidden && $('#auto').checked && $('#videoOut').checked && $('#direct').textContent==='Export and save to new timeline','export dialog defaults to both');
+  check(!$('#nameField').hidden && $('#filename').value==='' && /^SC \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}$/.test($('#filename').placeholder),'default timestamped output placeholder');
   $('#auto').click();
-  check($('#direct').textContent==='Export','video only action');
+  check(!$('#nameField').hidden && $('#direct').textContent==='Export','video only action');
   $('#videoOut').click();
-  check($('#videoFields').hidden && $('#direct').disabled,'empty output');
+  check($('#nameField').hidden && $('#videoFields').hidden && $('#direct').disabled,'empty output');
   $('#auto').click();
-  check($('#videoFields').hidden && $('#direct').textContent==='Save new timeline','timeline only');
+  check(!$('#nameField').hidden && $('#videoFields').hidden && $('#direct').textContent==='Save new timeline','timeline only');
   await wait(50);
   const savedCfg=await send('getConfig');
   check(savedCfg.saveTimeline===true && savedCfg.exportVideo===false,'persisted export dialog checkboxes');

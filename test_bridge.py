@@ -432,6 +432,41 @@ class BridgeTests(unittest.TestCase):
             self.assertAlmostEqual(top_clip.props['ZoomX'], 1.1, places=3)
             self.assertAlmostEqual(bot_clip.props['ZoomX'], 0.6328125, places=3)
 
+    def test_apply_uses_requested_or_default_timestamped_name_without_collisions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            src = root / 'source.mov'
+            src.write_bytes(b'src')
+            media = FakeMediaItem(src, fps=24.0, res='1920x1080')
+            orig = FakeTimeline('orig', 'Episode 12', fps='24', w=1080, h=1920,
+                                clips=[FakeClip(0, 48, 0, 48, media)])
+            taken_custom = FakeTimeline('t2', 'Guest Quote', fps='24', w=1080, h=1920)
+            taken_default = FakeTimeline('t3', 'SC 2026-12-21 20-38-28', fps='24', w=1080, h=1920)
+            proj = FakeProject([orig, taken_custom, taken_default])
+            pool = FakePool(proj)
+            fake_r = mock.Mock(SCALE_FILL=1)
+
+            with mock.patch.object(bridge, 'ROOT', root), \
+                 mock.patch.object(bridge, 'r', fake_r, create=True), \
+                 mock.patch.object(bridge, 'p', proj, create=True), \
+                 mock.patch.object(bridge, 't', orig, create=True), \
+                 mock.patch.object(bridge, 'pool', pool, create=True), \
+                 mock.patch.object(bridge.render, 'default_name', return_value='SC 2026-12-21 20-38-28'):
+                cur = bridge.describe(marked=False)
+                # Explicit custom name that does not collide is used verbatim.
+                res1 = bridge.apply(dict(cur, timelineName='My Custom Reel', style='Headline', cuts=[]))
+                self.assertEqual(res1['name'], 'My Custom Reel')
+
+                # Explicit custom name that already exists gets a numeric suffix.
+                proj.SetCurrentTimeline(orig)
+                res2 = bridge.apply(dict(cur, timelineName='Guest Quote', style='Headline', cuts=[]))
+                self.assertEqual(res2['name'], 'Guest Quote 2')
+
+                # Missing or blank timelineName falls back to SC YYYY-MM-DD HH-MM-SS and avoids collisions.
+                proj.SetCurrentTimeline(orig)
+                res3 = bridge.apply(dict(cur, timelineName='   ', style='Headline', cuts=[]))
+                self.assertEqual(res3['name'], 'SC 2026-12-21 20-38-28 2')
+
 
 if __name__ == '__main__':
     unittest.main()

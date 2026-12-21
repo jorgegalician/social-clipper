@@ -6,6 +6,13 @@ from media_tools import media_tool
 PRESETS={'h264':'H.264 Master','hevc':'H.265 Master','prores':'ProRes 422 HQ'}
 DEFAULT_EXPORT_DIR=Path.home()/'Desktop'
 
+def default_name(now=None):
+    t=time.localtime(now) if now is not None else time.localtime()
+    return time.strftime('SC %Y-%m-%d %H-%M-%S',t)
+
+def sanitize_filename(raw):
+    return re.sub(r'[^\w .()+-]','_',str(raw or ''))[:80].strip('. ') or default_name()
+
 def resolve_export_dir(raw=None):
     path=Path(raw).expanduser() if raw and str(raw).strip() else DEFAULT_EXPORT_DIR
     if path.exists() and not path.is_dir():
@@ -135,7 +142,7 @@ def export(b,d):
     b.require(b.r.GetProjectManager().SaveProject(),'Resolve could not save this project. Export stopped.')
     staging=b.ROOT/'Exports'
     staging.mkdir(parents=True,exist_ok=True)
-    name=re.sub(r'[^\w .()+-]','_',str(d.get('filename') or ''))[:80].strip('. ') or 'Reel'
+    name=sanitize_filename(d.get('filename'))
     folder=Path(tempfile.mkdtemp(prefix='Render-',dir=staging))
     keep_folder=False
     try:
@@ -203,7 +210,7 @@ def local_export(meta, cuts, movie, options, tr=lambda s:s):
     if codec not in PRESETS or rate not in (0, 8000, 16000):
         raise ValueError(tr('That Quick Export preset is unavailable.'))
     dest = resolve_export_dir(options.get('exportDir'))
-    name = re.sub(r'[^\w .()+-]', '_', str(options.get('filename') or ''))[:80].strip('. ') or 'Reel'
+    name = sanitize_filename(options.get('filename'))
     w, h, fps, frames = (meta[k] for k in ('w','h','fps','frames'))
     cadence = {23.976:'24000/1001',29.97:'30000/1001',59.94:'60000/1001'}.get(fps,str(fps))
     source, offset = meta['path'], meta['offset']
