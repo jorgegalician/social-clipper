@@ -8,6 +8,22 @@ if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$number" =~ ^[1-9][0-9]*$ ]];
     echo "Expected VERSION=x.y.z and a positive integer BUILD_NUMBER" >&2
     exit 1
 fi
+if [ -z "${VERSION:-}${BUILD_NUMBER:-}" ]; then
+  # Local builds sort after the release they contain and before the next one.
+  # Release 1.0.0 was build 2 and each later release adds one.
+  tags="$(git tag --merged HEAD --sort=-v:refname 'v[0-9]*' 2>/dev/null || true)"
+  if [ -n "$tags" ]; then
+    latest="${tags%%$'\n'*}"
+    version="${latest#v}"
+    number="$(($(wc -l <<<"$tags") + 1))"
+    ahead="$(git rev-list --count "$latest..HEAD")"
+    if [ "$ahead" -gt 0 ]; then number="$number.$ahead"; fi
+  fi
+fi
+if [ "${1:-}" = --print-version ]; then
+  echo "$version $number"
+  exit 0
+fi
 prepare_sparkle
 out="${BUILD_DIR:-..}"
 mkdir -p "$out"

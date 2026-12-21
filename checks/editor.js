@@ -357,6 +357,49 @@ function verifyStyles(check) {
 
 }
 
+async function verifyKeyboard(check, wait) {
+  const press=(el,key,extra={})=>el.dispatchEvent(new KeyboardEvent('keydown',{key,code:key===' '?'Space':key,bubbles:true,cancelable:true,...extra}));
+  const clips=()=>[...document.querySelectorAll('.tl-clip')],handles=()=>[...document.querySelectorAll('.tl-handle')];
+  check([...clips(),...handles()].every(el=>el.tabIndex===0 && el.getAttribute('aria-label')),'timeline keyboard access');
+  press(clips()[1],'Enter');
+  check(selectedShot===1 && !playing && clips()[1].getAttribute('aria-pressed')==='true' && clips()[0].getAttribute('aria-pressed')==='false','Enter selects a shot');
+  press(clips()[0],' ');
+  check(selectedShot===0 && !playing,'Space selects a focused shot without playing');
+  const handle=handles()[0];handle.focus();
+  press(handle,'ArrowRight');press(handle,'ArrowRight',{shiftKey:true});
+  check(shots[1][0]===60 && handle.getAttribute('aria-valuenow')==='60' && document.activeElement===handle,'arrows move a cut and keep focus');
+  press(handle,'ArrowLeft',{shiftKey:true});press(handle,'ArrowLeft');
+  check(shots[1][0]===54,'arrows move a cut back');
+  await wait(300);
+  const count=shots.length,color=$('#color');
+  $('#looks').click();color.focus();
+  check(document.activeElement===color,'color focus');
+  press(color,'Backspace');
+  check(shots.length===count,'Backspace on a control removed a shot');
+  color.blur();
+  const bars=$('#tlSpeech').firstChild;
+  renderShots();
+  check(bars && $('#tlSpeech').firstChild===bars,'unchanged speech bars were rebuilt');
+}
+
+async function verifyTranscribeAgain(check, wait) {
+  $('#edit').click();
+  check(!$('#retranscribe').hidden,'transcribe again button');
+  const until=async ok=>{for(let i=0;i<200 && !ok();i++)await wait(20)};
+  $('#retranscribe').click();
+  await until(()=>!$('#loadingProgress').hidden);
+  check(busy && !$('#cancel').hidden && $('#loadingProgressBar').style.transform==='translateX(-50%)','helper progress');
+  $('#cancel').click();
+  check($('#status').textContent===tr('cancelling'),'cancelling status');
+  await until(()=>!busy);
+  check(!busy && $('#cancel').hidden && $('#status').textContent===tr('retranscribeCancelled') && groups[0].text==='Green sky.','cancel a running helper: '+$('#status').textContent);
+  $('#retranscribe').click();
+  await until(()=>!busy);
+  check(groups[0].text==='Fresh words.' && $('#lines input').value==='Fresh words.' && $('#tlSpeech').children.length===2,'new transcript');
+  $('#undo').click();
+  check(groups[0].text==='Green sky.' && $('#lines input').value==='Green sky.','undo restores the transcript');
+}
+
 async function verifyRestored(check, wait, report) {
   check(!edits().fitCaptions && $('#platform').value==='reels','draft safe-area fit stays off');
   $('#showGuides').click(); // Export with the guide visible. Blank frames must stay transparent.
@@ -367,6 +410,9 @@ async function verifyRestored(check, wait, report) {
     && $('#color').value==='#00ff00' && $('#captions').checked,'draft style');
   checkShot(check,'left');
   await report('log','PASS draft restored in a fresh process');
+  await verifyKeyboard(check,wait);
+  await verifyTranscribeAgain(check,wait);
+  await report('log','PASS keyboard timeline, transcribe again, helper progress and cancel');
   $('#apply').click();
   check(!shade.hidden && $('#auto').checked && $('#videoOut').checked && $('#direct').textContent==='Export and save to new timeline','export dialog defaults to both');
   check(!$('#nameField').hidden && $('#filename').value==='' && /^SC \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}$/.test($('#filename').placeholder),'default timestamped output placeholder');
@@ -384,7 +430,7 @@ async function verifyRestored(check, wait, report) {
   const progress=$('#loadingProgress'),fill=$('#loadingProgressBar');
   const visibleFill=()=>fill.getBoundingClientRect().right-progress.getBoundingClientRect().left;
   for(let i=0;i<200 && busy && visibleFill()<1;i++)await wait(10);
-  check(busy && visibleFill()>=1 && fill.offsetWidth===progress.clientWidth,'render progress without resizing');
+  check(busy && visibleFill()>=1 && fill.offsetWidth===progress.clientWidth,'render progress without resizing: '+$('#status').textContent);
   $('#cancel').click();
   for(let i=0;i<200 && busy;i++)await wait(25);
   check(!busy && $('#status').textContent===tr('cancelled') && $('#cancel').hidden,'render cancellation');
@@ -393,6 +439,12 @@ async function verifyRestored(check, wait, report) {
   check(!busy && d.name==='Verified reel','apply: '+$('#status').textContent);
   check($('#loadingOverlay').hidden && $('#loadingProgress').hidden,'apply cleanup');
   await report('log','PASS render cancellation, retry, Create Reel and Swift overlay encoding');
+  // Video only sends a small lossless strip and skips repeated pictures.
+  $('#auto').checked=false;$('#videoOut').checked=true;exportState();
+  $('#apply').click();$('#auto').checked=false;$('#videoOut').checked=true;exportState();$('#direct').click();
+  for(let i=0;i<1200 && busy;i++)await wait(50);
+  check(!busy && $('#status').textContent.includes('Verified.mp4') && !$('#reveal').hidden,'video only: '+$('#status').textContent);
+  await report('log','PASS video-only overlay');
 }
 
 async function verifyGroup(check, wait, restored) {

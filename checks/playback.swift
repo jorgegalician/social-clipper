@@ -133,6 +133,9 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
             low = 0; high = 0; clicks = 0; dropouts = 0; distorted = 0
             seenTone = false; inGap = false; toneBlocks = 0; hasPrev = false
             samples.removeAll(keepingCapacity: true)
+        case "quit":
+            print("PASS edit pending, quitting")
+            app.terminate(nil)
         case "log": print(body["text"] ?? ""); reply(true,nil)
         case "fail", "pass":
             let passed = body["action"] as? String == "pass"
@@ -172,6 +175,9 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         window.level = .floating
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.contentView = web
+        studio.web = web
+        app.delegate = studio
+        reportProgress = { fraction in DispatchQueue.main.async { web.evaluateJavaScript("bridgeProgress(\(fraction))") } }
         window.orderFrontRegardless()
         // Only these phases read the audio meter. Avoid opening a stream
         // for each short-lived visual check while macOS tears down the last.
@@ -224,8 +230,66 @@ func fixtureBridge(_ action: String, _ args: Dict) throws -> Dict {
     case "apply":
         try json(args).write(to: root.appendingPathComponent("apply.json"), options: .atomic)
         return ["id":["test","reel"],"name":"Verified reel","marked":false,"record":0]
+    case "transcribe": return try fixtureHelper(args)
+    case "fileOnly":
+        // Swift removes this overlay once the export returns.
+        guard let movie = args["movie"] as? String else { fail("missing overlay") }
+        try json(args).write(to: root.appendingPathComponent("file.json"), options: .atomic)
+        try fm.copyItem(atPath: movie, toPath: root.appendingPathComponent("band.mov").path)
+        return ["file":"/tmp/Verified.mp4","name":"Verified.mp4"]
     default: throw Failure("Unexpected bridge call: \(action)")
     }
+}
+
+/// A real child process, so Cancel and progress use the production path.
+/// Helpers end by themselves in case a failed check exits first.
+var transcriptions = 0
+func fixtureHelper(_ args: Dict) throws -> Dict {
+    transcriptions += 1
+    let script = transcriptions == 1
+        ? "trap 'echo \"{\\\"error\\\":\\\"Cancelled.\\\",\\\"cancelled\\\":true}\"; exit 0' TERM; cat >/dev/null; echo '{\"progress\":0.5}'; while [ $SECONDS -lt 10 ]; do sleep 0.1; done"
+        : "cat >/dev/null; echo '{\"words\":[[0,1,\"Fresh\"],[1,2,\"words.\"]]}'"
+    return try runHelper(URL(fileURLWithPath: "/bin/bash"), ["-c", script], payload: args, keepMovieOnSilence: false)
+}
+
+func verifyHost() throws {
+    func check(_ ok: Bool, _ what: String) { if !ok { fail(what) } }
+    func message(_ work: () throws -> Void) -> String? {
+        do { try work(); return nil } catch { return error.localizedDescription }
+    }
+    // Space
+    let light = spaceEstimate(frames: 300, fps: 30, w: 1080, h: 1920, captions: true, timeline: false, video: true, codec: "h264", rate: 8000)
+    let heavy = spaceEstimate(frames: 300, fps: 30, w: 1080, h: 1920, captions: true, timeline: true, video: true, codec: "prores", rate: 0)
+    check(light.0 == 21_000_000 && light.1 == 10_000_000 && heavy.0 == 360_000_000 && heavy.1 == 270_000_000, "space estimate \(light) \(heavy)")
+    let disk = Volume(id: "a" as NSString, name: "Disk", free: 2_000_000_000)
+    let same = Volume(id: "a" as NSString, name: "Disk", free: 2_000_000_000)
+    let other = Volume(id: "b" as NSString, name: "Card", free: 600_000_000)
+    check(message { try requireSpace([(disk, 1_000_000_000), (same, 100_000_000)]) } == nil, "enough space was refused")
+    check(message { try requireSpace([(disk, 1_000_000_000), (same, 900_000_000)]) }?.contains("Disk") == true, "one volume must hold both files")
+    check(message { try requireSpace([(disk, 1_000_000_000), (other, 200_000_000)]) }?.contains("Card") == true, "full export volume")
+    check((volume(for: root.path + "/missing/folder")?.free ?? 0) > 0, "free space of a folder that does not exist yet")
+    // Clearing previews
+    let drafts = root.appendingPathComponent("Drafts")
+    let keep = ["words.json", "edits.json", "clip.json"], drop = ["preview-v4.mp4", ".preview-v4.ab.mp4", "preview-v4-panels.json", "motion-v3.json"]
+    for key in ["probe-old", "probe-open"] {
+        let folder = drafts.appendingPathComponent(key)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in keep + drop { try Data("x".utf8).write(to: folder.appendingPathComponent(name)) }
+    }
+    let listed = rebuildableFiles(excluding: "probe-open").filter { $0.path.contains("/probe-") }
+    check(Set(listed.map(\.lastPathComponent)) == Set(drop) && listed.allSatisfy { $0.path.contains("/probe-old/") }, "rebuildable files \(listed)")
+    for key in ["probe-old", "probe-open"] { try fm.removeItem(at: drafts.appendingPathComponent(key)) }
+    // Cancelling before start, and a helper stuck in a call that ignores the request
+    let bash = URL(fileURLWithPath: "/bin/bash")
+    jobs.cancel(op: "early")
+    check(message { _ = try runHelper(bash, ["-c", "echo '{}'"], payload: ["op": "early"], keepMovieOnSilence: false) } == cancelledReply, "cancel before start")
+    jobs.grace = 0.3
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { jobs.cancel(op: "stuck") }
+    let began = Date()
+    check(message { _ = try runHelper(bash, ["-c", "trap '' TERM; exec 2>/dev/null; while [ $SECONDS -lt 8 ]; do :; done"], payload: ["op": "stuck"], keepMovieOnSilence: true) } == forcedCancelReply
+          && Date().timeIntervalSince(began) < 5 && !jobs.running, "stuck helper")
+    jobs.grace = 10
+    print("PASS disk space, preview clearing and cancelled helpers")
 }
 
 func runProbe() {
@@ -233,7 +297,10 @@ func runProbe() {
     let probe = Probe()
     DispatchQueue.global().asyncAfter(deadline:.now()+90) { fail("90s timeout") }
     Task { @MainActor in
-        do { try await probe.start() } catch { fail(error.localizedDescription) }
+        do {
+            if CommandLine.arguments[2] == "edit" { try verifyHost() }
+            try await probe.start()
+        } catch { fail(error.localizedDescription) }
     }
     app.run()
 }

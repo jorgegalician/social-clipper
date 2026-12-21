@@ -1,6 +1,6 @@
 from pathlib import Path
 from unittest import mock
-import errno,json,subprocess,tempfile,unittest,render
+import bridge,errno,json,os,signal,subprocess,tempfile,time,unittest,render
 
 class OutputTests(unittest.TestCase):
     def test_existing_file_is_preserved(self):
@@ -121,6 +121,7 @@ class OutputTests(unittest.TestCase):
             fake_b=mock.Mock(t=timeline,p=project,r=resolve,ROOT=root)
             fake_b.identify.return_value=['p1','tl1']
             fake_b.tr=lambda s:s
+            fake_b.Cancelled=bridge.Cancelled
             def req(cond,msg):
                 if not cond: raise ValueError(msg)
             fake_b.require=req
@@ -165,6 +166,62 @@ class OutputTests(unittest.TestCase):
                                       'fps':30.0,'w':1080,'h':1920,'codec':'h264','rate':0,
                                       'filename':'Clip','exportDir':str(out_dir)})
             self.assertEqual(len(list((root/'Exports').iterdir())),2)
+
+    def test_cancelled_quick_export_stops_resolve_and_cleans_staging(self):
+        for ignores in (False,True):
+            with self.subTest(ignores=ignores), tempfile.TemporaryDirectory() as folder:
+                root=Path(folder)
+                timeline=mock.Mock()
+                timeline.GetStartFrame.return_value=0
+                timeline.GetEndFrame.return_value=30
+                timeline.GetMarkInOut.return_value={}
+                state=dict(rendering=False)
+                project=mock.Mock()
+                project.GetQuickExportRenderPresets.return_value=list(render.PRESETS.values())
+                project.GetCurrentTimeline.return_value=timeline
+                project.IsRenderingInProgress.side_effect=lambda:state['rendering']
+                def begin(*_):
+                    state['rendering']=True
+                    return dict(JobStatus='Rendering',CompletionPercentage=40)
+                project.RenderWithQuickExport.side_effect=begin
+                project.GetRenderWithQuickExportStatus.side_effect=bridge.Cancelled('Cancelled.')
+                def stop():
+                    if not ignores:state['rendering']=False
+                project.StopRendering.side_effect=stop
+                fake_b=mock.Mock(t=timeline,p=project,ROOT=root,Cancelled=bridge.Cancelled,require=bridge.require,tr=lambda s:s)
+                fake_b.identify.return_value=['p1','tl1']
+                with mock.patch.object(render.time,'sleep'), self.assertRaises(bridge.Cancelled):
+                    render.export(fake_b,dict(id=['p1','tl1'],marked=False,record=0,frames=30,fps=30.0,w=1080,h=1920,
+                                              codec='h264',rate=0,filename='x',exportDir=str(root/'out')))
+                project.StopRendering.assert_called_once()
+                fake_b.progress.assert_called_with(.4)
+                # Never delete a folder Resolve is still writing to.
+                self.assertEqual(len(list((root/'Exports').iterdir())),int(ignores))
+
+    @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(),'requires FFmpeg')
+    def test_terminate_stops_local_export_without_leftovers(self):
+        ffmpeg=['/opt/homebrew/bin/ffmpeg','-nostdin','-v','error']
+        previous=signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal,signal.SIGTERM,previous)
+        with tempfile.TemporaryDirectory() as folder:
+            source=Path(folder)/'long.mp4'
+            subprocess.run(ffmpeg+['-f','lavfi','-i','testsrc2=s=1280x720:r=30:d=60','-f','lavfi','-i','anullsrc','-shortest',
+                                   '-preset','ultrafast',str(source)],check=True)
+            seen=[]
+            def progress(fraction):
+                seen.append(fraction)
+                if len(seen)==2:os.kill(os.getpid(),signal.SIGTERM)
+            out=Path(folder)/'out'
+            meta=dict(w=1080,h=1920,fps=30.0,frames=1800,path=str(source),offset=0)
+            bridge.stop_on_terminate()
+            started=time.monotonic()
+            with self.assertRaises(bridge.Cancelled):
+                render.local_export(meta,[[0,.5]],None,dict(codec='h264',exportDir=str(out)),progress=progress)
+            self.assertLess(time.monotonic()-started,20)
+            self.assertLess(seen[-1],1)
+            self.assertEqual(list(out.iterdir()),[])
+            running=subprocess.run(['pgrep','-f',str(source)],capture_output=True,text=True).stdout
+            self.assertEqual(running,'')
 
     def test_exact_rate(self):
         for label,rate in [(23.976,'24000/1001'),(23.98,'24000/1001'),(29.97,'30000/1001'),(47.952,'48000/1001'),

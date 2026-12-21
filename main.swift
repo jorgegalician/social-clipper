@@ -113,6 +113,148 @@ struct Failure: LocalizedError {
     let keepMovie: Bool
     init(_ text:String, keepMovie: Bool = false){errorDescription=text; self.keepMovie=keepMovie}
 }
+// The page recognizes these instead of showing them as errors.
+let cancelledReply = "SC_CANCELLED"
+let forcedCancelReply = "SC_CANCELLED_FORCED"
+
+/// Tracks the one running helper so Cancel works while the serial queue waits on it.
+final class Jobs {
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelledOp: String?
+    private var closed = false
+    var grace = 10.0
+    var running: Bool { lock.lock(); defer { lock.unlock() }; return process != nil }
+
+    func start(_ job: Process, op: String?) throws {
+        lock.lock(); defer { lock.unlock() }
+        if closed || (op != nil && op == cancelledOp) { throw Failure(cancelledReply) }
+        try job.run()
+        process = job
+    }
+    func finish() { lock.lock(); process = nil; lock.unlock() }
+    func wasCancelled(_ op: String?) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return closed || (op != nil && op == cancelledOp)
+    }
+    func cancel(op: String) { lock.lock(); cancelledOp = op; let job = process; lock.unlock(); stop(job) }
+    func close() { lock.lock(); closed = true; let job = process; lock.unlock(); stop(job) }
+
+    private func stop(_ job: Process?) {
+        guard let job, job.isRunning else { return }
+        job.terminate()
+        // Python cannot react while a call into Resolve is stuck.
+        DispatchQueue.global().asyncAfter(deadline: .now() + grace) {
+            if job.isRunning { kill(job.processIdentifier, SIGKILL) }
+        }
+    }
+}
+let jobs = Jobs()
+var reportProgress: (Double) -> Void = { _ in }
+
+/// Runs a helper that prints JSON lines: any number of progress values, then one result.
+func runHelper(_ executable: URL, _ arguments: [String], payload: Dict, keepMovieOnSilence: Bool) throws -> Dict {
+    let op = payload["op"] as? String
+    let job = Process(), input = Pipe(), output = Pipe()
+    job.executableURL = executable
+    job.arguments = arguments
+    job.standardInput = input
+    job.standardOutput = output
+    try jobs.start(job, op: op)
+    defer {
+        if job.isRunning { job.terminate() }
+        job.waitUntilExit()
+        jobs.finish()
+    }
+    do {
+        defer { input.fileHandleForWriting.closeFile() }
+        try input.fileHandleForWriting.write(contentsOf: json(payload))
+    } catch where jobs.wasCancelled(op) {
+        throw Failure(cancelledReply, keepMovie: keepMovieOnSilence)
+    }
+    var buffer = Data(), result: Dict?
+    func consume(_ line: Data) {
+        guard let d = (try? JSONSerialization.jsonObject(with: line)) as? Dict else { return }
+        if d.count == 1, let fraction = d["progress"] as? Double { reportProgress(fraction) } else { result = d }
+    }
+    while true {
+        let chunk = output.fileHandleForReading.availableData
+        if chunk.isEmpty { break }
+        buffer.append(chunk)
+        while let end = buffer.firstIndex(of: 10) {
+            consume(Data(buffer[buffer.startIndex..<end]))
+            buffer = Data(buffer[(end + 1)...])
+        }
+    }
+    consume(buffer)
+    job.waitUntilExit()
+    guard let d = result else {
+        if jobs.wasCancelled(op) {
+            let forced = job.terminationReason == .uncaughtSignal && job.terminationStatus == SIGKILL
+            throw Failure(forced ? forcedCancelReply : cancelledReply, keepMovie: keepMovieOnSilence)
+        }
+        throw Failure(localized("Resolve did not respond.", "Resolve no respondió."), keepMovie: keepMovieOnSilence)
+    }
+    if let e = d["error"] as? String {
+        throw Failure(d["cancelled"] as? Bool == true ? cancelledReply : e, keepMovie: d["keepMovie"] as? Bool == true)
+    }
+    return d
+}
+
+struct Volume { let id: NSObject; let name: String; let free: Int64 }
+func volume(for path: String) -> Volume? {
+    var url = URL(fileURLWithPath: path)
+    while !fm.fileExists(atPath: url.path), url.path != "/" { url.deleteLastPathComponent() }
+    guard let v = try? url.resourceValues(forKeys: [.volumeIdentifierKey, .volumeNameKey,
+              .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]),
+          let id = v.volumeIdentifier as? NSObject else { return nil }
+    // Purgeable space is only reported for APFS. Other volumes return zero.
+    let free = max(v.volumeAvailableCapacityForImportantUsage ?? 0, Int64(v.volumeAvailableCapacity ?? 0))
+    return Volume(id: id, name: v.volumeName ?? url.path, free: free)
+}
+
+/// Typical sizes measured at 1080x1920. Returns bytes for (working folder, export folder).
+func spaceEstimate(frames: Int, fps: Double, w: Int, h: Int, captions: Bool, timeline: Bool,
+                   video: Bool, codec: String, rate: Int) -> (Int64, Int64) {
+    let scale = Double(w * h) / (1080 * 1920), n = Double(frames)
+    // ProRes 4444 for Resolve, a lossless strip for local composites.
+    let overlay = captions ? n * scale * (timeline ? 300_000 : 70_000) : 0
+    var file = 0.0
+    if video {
+        file = codec == "prores" ? n * scale * 900_000 : n / fps * (rate > 0 ? Double(rate) * 125 : 1_500_000 * scale)
+    }
+    // Resolve renders into the working folder before the file is moved.
+    return (Int64(overlay + (timeline ? file : 0)), Int64(file))
+}
+
+func requireSpace(_ needs: [(Volume?, Int64)]) throws {
+    let margin: Int64 = 500_000_000
+    for (item, _) in needs {
+        guard let item else { continue }
+        let total = needs.reduce(Int64(0)) { $0 + ($1.0?.id.isEqual(item.id) == true ? $1.1 : 0) }
+        if total > 0, total + margin > item.free {
+            let gb = { (x: Int64) in String(format: "%.1f GB", Double(x) / 1e9) }
+            throw Failure(localized(
+                "Not enough space on \(item.name). This export needs about \(gb(total + margin)) and \(gb(item.free)) is free.",
+                "No hay espacio suficiente en \(item.name). Esta exportación necesita unos \(gb(total + margin)) y quedan \(gb(item.free))."))
+        }
+    }
+}
+
+/// Previews and analysis can be rebuilt. Transcripts, edits and caption movies are never listed.
+func rebuildableFiles(excluding key: String?) -> [URL] {
+    let drafts = root.appendingPathComponent("Drafts")
+    let folders = (try? fm.contentsOfDirectory(at: drafts, includingPropertiesForKeys: nil)) ?? []
+    return folders.filter { $0.lastPathComponent != key }.flatMap { folder in
+        ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []).filter {
+            let name = $0.lastPathComponent
+            return name.hasPrefix(".preview")
+                || name.hasPrefix("preview") && (name.hasSuffix(".mp4") || name.hasSuffix("-panels.json"))
+                || name.hasPrefix("motion") && name.hasSuffix(".json")
+        }
+    }
+}
+
 func json(_ obj:Any) throws -> Data {try JSONSerialization.data(withJSONObject:obj)}
 func bridge(_ action:String, _ args:Dict = [:]) throws -> Dict {
     #if VERIFICATION
@@ -120,34 +262,13 @@ func bridge(_ action:String, _ args:Dict = [:]) throws -> Dict {
     #else
     var payload = args
     if payload["lang"] == nil { payload["lang"] = effectiveLang() }
-    let job=Process(), input=Pipe(), output=Pipe()
-    job.executableURL=resources.appendingPathComponent("runtime/bin/python3")
-    job.arguments=["-E","-s","-S","-B",resources.appendingPathComponent("bridge.py").path,action]
-    job.standardInput=input
-    job.standardOutput=output
-    try job.run()
-    defer {
-        if job.isRunning { job.terminate() }
-        job.waitUntilExit()
-    }
-    do {
-        try input.fileHandleForWriting.write(contentsOf:json(payload))
-        input.fileHandleForWriting.closeFile()
-    } catch {
-        input.fileHandleForWriting.closeFile()
-        throw error
-    }
-    let bytes=output.fileHandleForReading.readDataToEndOfFile()
-    job.waitUntilExit()
-    guard let d = (try? JSONSerialization.jsonObject(with: bytes)) as? Dict else {
-        throw Failure(localized("Resolve did not respond.", "Resolve no respondió."), keepMovie: action == "apply")
-    }
-    if let e=d["error"] as? String {throw Failure(e, keepMovie: (d["keepMovie"] as? Bool) == true)}
-    return d
+    return try runHelper(resources.appendingPathComponent("runtime/bin/python3"),
+                         ["-E","-s","-S","-B",resources.appendingPathComponent("bridge.py").path,action],
+                         payload: payload, keepMovieOnSilence: action == "apply")
     #endif
 }
 
-class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     var win:NSWindow!
     var web:WKWebView!
     let encoderLock = NSLock()
@@ -242,6 +363,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             let cfg=WKWebViewConfiguration()
             cfg.userContentController.addScriptMessageHandler(self,contentWorld:.page,name:"studio")
             cfg.mediaTypesRequiringUserActionForPlayback=[]
+            cfg.preferences.tabFocusesLinks=true
             web=WKWebView(frame:.zero,configuration:cfg)
             web.navigationDelegate=self
             win=NSWindow(contentRect:NSRect(x:0,y:0,width:1080,height:760),styleMask:[.titled,.resizable,.closable,.miniaturizable],backing:.buffered,defer:false)
@@ -249,6 +371,10 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             win.minSize=NSSize(width:800,height:640)
             win.appearance=NSAppearance(named:.darkAqua)
             win.contentView=web
+            win.delegate=self
+            reportProgress={ [weak self] fraction in
+                DispatchQueue.main.async { self?.web.evaluateJavaScript("bridgeProgress(\(fraction))") }
+            }
             win.center()
             win.makeKeyAndOrderFront(nil)
             app.activate(ignoringOtherApps:true)
@@ -260,6 +386,33 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
         decisionHandler((url?.isFileURL == true && url?.path == root.appendingPathComponent("studio.html").path) ? .allow : .cancel)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
+    // Ask before the window disappears, so declining keeps it open.
+    func windowShouldClose(_ sender: NSWindow) -> Bool { app.terminate(nil); return false }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard web != nil else { return .terminateNow }
+        encoderLock.lock(); let encoding = encoder != nil; encoderLock.unlock()
+        if encoding || jobs.running {
+            let alert = NSAlert()
+            alert.messageText = localized("Social Clipper is still working", "Social Clipper sigue trabajando")
+            alert.informativeText = localized("Quitting now stops the current clip or export. Your edits are saved.",
+                                              "Si sales ahora, se detendrá el clip o la exportación en curso. Tus cambios se guardan.")
+            alert.addButton(withTitle: localized("Keep Working", "Seguir"))
+            alert.addButton(withTitle: localized("Quit", "Salir"))
+            if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+        }
+        jobs.close()
+        var replied = false
+        let quit = { if !replied { replied = true; app.reply(toApplicationShouldTerminate: true) } }
+        // Runs after the stopped job has rolled back, then writes any edit still waiting to save.
+        queue.async {
+            self.cleanupEncoder(removeMovie: true)
+            DispatchQueue.main.async {
+                self.web.callAsyncJavaScript("return await flushSave()", in: nil, in: .page) { _ in quit() }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + jobs.grace + 4) { quit() }
+        return .terminateLater
+    }
     func applicationWillTerminate(_ note:Notification) {
         cleanupEncoder(removeMovie: true)
     }
@@ -298,7 +451,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
                 DispatchQueue.main.async { NSWorkspace.shared.open(url) }
                 return true
             }
-            if action == "list" { return try bridge("list") }
+            if action == "list" { return try bridge("list", m) }
             if action == "reveal" {
                 if let url = latest {
                     DispatchQueue.main.async{NSWorkspace.shared.activateFileViewerSelecting([url])}
@@ -309,6 +462,11 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             if action == "cancel" {
                 cleanupEncoder(removeMovie: true)
                 return true
+            }
+            if action == "storage" || action == "clearStorage" {
+                let files = rebuildableFiles(excluding: meta["key"] as? String)
+                if action == "clearStorage" { for file in files { try fm.removeItem(at: file) }; return 0 }
+                return files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
             }
             if ["marks","load"].contains(action) {
                 meta=try bridge(action,m)
@@ -326,8 +484,22 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             throw Failure(localized("Reload your timeline.", "Recarga tu línea de tiempo."))
         }
         switch m["action"] as? String {
+        case "checkSpace":
+            let dir = readStoredConfig().exportDir
+            let need = spaceEstimate(frames: frames, fps: fps, w: w, h: h, captions: m["captions"] as? Bool == true,
+                                     timeline: m["timeline"] as? Bool == true, video: m["video"] as? Bool == true,
+                                     codec: m["codec"] as? String ?? "", rate: m["rate"] as? Int ?? 0)
+            try requireSpace([(volume(for: root.path), need.0), (volume(for: dir), need.1)])
+        case "transcribe":
+            var info=meta
+            for key in ["words","video","saved"] {info.removeValue(forKey:key)}
+            info["op"]=m["op"]
+            let result=try bridge("transcribe",info)
+            meta["words"]=result["words"]
+            return result
         case "export":
             var info=meta
+            info["op"]=m["op"]
             for key in ["words","video","saved"] {info.removeValue(forKey:key)}
             for key in ["filename","codec","rate"] {info[key]=m[key]}
             let cfg = readStoredConfig()
@@ -347,7 +519,10 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             let targetMovie=root.appendingPathComponent("Captions-\(id).mov")
             let rate=[23.976:"24000/1001",29.97:"30000/1001",59.94:"60000/1001"][fps] ?? String(fps)
             job.executableURL=resources.appendingPathComponent("runtime/bin/ffmpeg")
-            job.arguments=["-loglevel","error","-f","image2pipe","-framerate",rate,"-vcodec","png","-i","pipe:0","-vf","format=rgba,pad=\(w):\(h):0:\(h/4):color=black@0,scale=out_color_matrix=bt709:out_range=tv,format=yuva444p10le,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709","-c:v","prores_ks","-profile:v","4","-alpha_bits","16","-vendor","apl0",targetMovie.path]
+            let fileOnly = m["fileOnly"] as? Bool == true
+            let source=["-loglevel","error","-f","image2pipe","-framerate",rate,"-vcodec","png","-i","pipe:0"]
+            // Resolve needs a full-frame ProRes. A local composite reads a much smaller lossless strip.
+            job.arguments=source+(fileOnly ? ["-pix_fmt","argb","-c:v","qtrle","-g","300",targetMovie.path] : ["-vf","format=rgba,pad=\(w):\(h):0:\(h/4):color=black@0,scale=out_color_matrix=bt709:out_range=tv,format=yuva444p10le,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709","-c:v","prores_ks","-profile:v","4","-alpha_bits","16","-vendor","apl0",targetMovie.path])
             job.standardInput=input
             try job.run()
             encoderLock.lock()
@@ -360,8 +535,9 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             guard let str=m["png"] as? String,let data=Data(base64Encoded:str),let handle=handle else {
                 throw Failure(localized("Cannot read caption frame.", "No se pudo leer el fotograma del subtítulo."))
             }
-            try handle.write(contentsOf:data)
-            count+=1
+            let repeats=max(1,min(600,m["count"] as? Int ?? 1))
+            for _ in 0..<repeats {try handle.write(contentsOf:data)}
+            count+=repeats
         case "finish", "create":
             let isFinish = m["action"] as? String == "finish"
             var activeMovie = root
@@ -389,6 +565,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             var payload=meta
             for key in ["words","video","saved"] {payload.removeValue(forKey:key)}
             if isFinish {payload["movie"]=activeMovie.path}
+            payload["op"]=m["op"]
             payload["style"]=m["style"]
             payload["cuts"]=m["cuts"]
             payload["edits"]=m["edits"]
@@ -398,6 +575,7 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
                 defer { if isFinish, activeMovie != root { try? fm.removeItem(at: activeMovie) } }
                 for key in ["filename","codec","rate"] {payload[key]=options[key]}
                 payload["exportDir"]=readStoredConfig().exportDir
+                payload["captionBand"]=isFinish
                 let result=try bridge("fileOnly",payload)
                 if let path=result["file"] as? String {latest=URL(fileURLWithPath:path)}
                 return result
@@ -418,6 +596,12 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
     }
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage,replyHandler:@escaping (Any?,String?)->Void){
         guard let m=message.body as? Dict,message.frameInfo.isMainFrame else {replyHandler(nil,"Invalid request");return}
+        // The queue is busy with the job being cancelled.
+        if m["action"] as? String == "cancelJob" {
+            if let op = m["op"] as? String { jobs.cancel(op: op) }
+            replyHandler(true, nil)
+            return
+        }
         if m["action"] as? String == "chooseExportDir" {
             DispatchQueue.main.async {
                 let panel = NSOpenPanel()

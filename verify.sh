@@ -7,7 +7,7 @@ case "${1:-}" in
   *) echo "Usage: bash verify.sh [--core]" >&2; exit 2 ;;
 esac
 echo "==> Shell syntax"
-for s in sparkle.sh release.sh build.sh install.sh verify.sh checks/playback.sh; do
+for s in sparkle.sh release.sh build.sh install.sh publish.sh verify.sh checks/playback.sh; do
   bash -n "$s"
 done
 
@@ -23,21 +23,29 @@ prepare_sparkle
 swiftc -typecheck -F "$sparkle" -module-cache-path /tmp/social-clipper-cache main.swift
 swiftc -typecheck -module-cache-path /tmp/social-clipper-cache faces.swift
 
-echo "==> Bundle ID check (relative & absolute plist)"
-tmp_plist="$(mktemp -d)"
-trap 'rm -rf "$tmp_plist"' EXIT
-mkdir -p "$tmp_plist/Social Clipper.app/Contents"
-cat > "$tmp_plist/Social Clipper.app/Contents/Info.plist" <<'PLIST'
+echo "==> Build and install guards"
+guard="$(mktemp -d)"
+trap 'rm -rf "$guard"' EXIT
+mkdir -p "$guard/Social Clipper.app/Contents"
+cat > "$guard/Social Clipper.app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.amiga.SocialClipper</string></dict></plist>
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>example.other</string></dict></plist>
 PLIST
-(
-  cd "$tmp_plist"
-  rel_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "./Social Clipper.app/Contents/Info.plist")"
-  abs_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$tmp_plist/Social Clipper.app/Contents/Info.plist")"
-  [ "$rel_id" = "local.amiga.SocialClipper" ] && [ "$abs_id" = "local.amiga.SocialClipper" ]
-)
-rm -rf "$tmp_plist"
+refuses() {
+  if BUILD_DIR="$guard" bash "$1" >"$guard/log" 2>&1 || ! grep -Fq "$2" "$guard/log"; then
+    cat "$guard/log" >&2
+    echo "FAIL: $1 accepted another app's bundle" >&2
+    exit 1
+  fi
+}
+refuses build.sh 'belongs to another app'
+refuses install.sh 'Run build.sh first'
+[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$guard/Social Clipper.app/Contents/Info.plist")" = example.other ]
+[ "$(VERSION=1.2.3 BUILD_NUMBER=9 bash build.sh --print-version)" = "1.2.3 9" ]
+if VERSION=1.2 bash build.sh --print-version 2>/dev/null; then
+  echo "FAIL: build.sh accepted an invalid version" >&2; exit 1
+fi
+rm -rf "$guard"
 trap - EXIT
 
 if [ -x /opt/homebrew/bin/ffmpeg ]; then

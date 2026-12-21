@@ -63,7 +63,18 @@ def verify_overlay(root):
     return payload
 
 
-def verify_codecs(root, overlay):
+def verify_band(root):
+    payload = json.loads((root/'file.json').read_text())
+    require(payload['captionBand'] is True and not Path(payload['movie']).exists(), 'Video-only overlay was not removed')
+    band = root/'band.mov'
+    info = json.loads(subprocess.check_output(['/opt/homebrew/bin/ffprobe','-v','error','-show_streams','-of','json',str(band)]))['streams'][0]
+    require((info['codec_name'],info['width'],info['height'],int(info['nb_frames'])) == ('qtrle',1080,960,180), 'Wrong caption strip')
+    require(band.stat().st_size < Path(json.loads((root/'apply.json').read_text())['movie']).stat().st_size/2, 'Caption strip is not smaller')
+    print('PASS lossless caption strip', band.stat().st_size//1000, 'kB')
+    return band
+
+
+def verify_codecs(root, overlay, band):
     # Exercise the production file-only route with a real overlay and a
     # reversed pair. Keep the low-resolution fixture for fast codec checks.
     meta = dict(path=str(root/'source.mp4'),offset=0,w=180,h=320,fps=30,frames=180)
@@ -77,6 +88,14 @@ def verify_codecs(root, overlay):
                     f'Wrong exported crop at {t}s, row {y} in {output}')
         verify_sound(output)
         check_caption(output)
+        full = image(output,.5)
+        output = Path(render.local_export(meta,cuts,band,dict(options,filename=codec+' band',captionBand=True))['file'])
+        check_caption(output)
+        # Both overlay formats must land on the same pixels in the same colors.
+        strip = image(output,.5)
+        require(sum(abs(a-b) for a,b in zip(full,strip))/len(full)<1.5, 'Caption strip differs from the full overlay')
+        gap = image(output,2.6)
+        require(sum(gap[i+1]>145 and gap[i]<100 and gap[i+2]<100 for i in range(110*540,160*540,3))==0, 'Caption gap is not transparent')
         print('PASS local composite',codec)
 
 
@@ -90,4 +109,4 @@ def check_caption(path):
 if __name__ == '__main__':
     folder = Path(sys.argv[1])
     payload = verify_overlay(folder)
-    verify_codecs(folder, payload['movie'])
+    verify_codecs(folder, payload['movie'], verify_band(folder))

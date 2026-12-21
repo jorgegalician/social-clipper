@@ -1,4 +1,4 @@
-import json, tempfile, unittest
+import json, os, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 from framing import align_panel_cuts, analyze, detect, panel_changes
@@ -17,6 +17,25 @@ class FramingTests(unittest.TestCase):
                     align_panel_cuts(plan, 'preview', 96, 24)
                 self.assertEqual(plan['shots'], [[0,0],[expected,1]])
                 self.assertEqual(plan['splitShots'], [[0,0],[30,2],[60,1]])
+
+    def test_panel_pass_is_cached_until_the_preview_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            video = Path(folder)/'preview-v4.mp4'
+            video.write_bytes(b'x')
+            cache = Path(folder)/'preview-v4-panels.json'
+            changes = [(50,20)]*60 + [(0,900)] + [(0,40)]*59
+            def align():
+                plan = dict(shots=[[0,0],[30,1]], splitShots=[[0,0],[30,2],[60,1]])
+                with mock.patch('framing.panel_changes', return_value=changes) as run:
+                    align_panel_cuts(plan, video, 96, 24)
+                return plan, run.call_count
+            first, runs = align()
+            self.assertEqual(runs, 1)
+            self.assertEqual(align(), (first, 0))
+            cache.write_text('{broken')
+            self.assertEqual(align(), (first, 1))
+            os.utime(cache, (1,1))
+            self.assertEqual(align(), (first, 1))
 
     def test_split_ignores_motion_and_distant_or_ambiguous_edits(self):
         for events in ({30:(800,10)}, {30:(600,700),31:(500,600)},

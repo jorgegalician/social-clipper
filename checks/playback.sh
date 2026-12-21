@@ -59,8 +59,16 @@ print('PASS bundled Python, preview encode and FFprobe with system-only PATH')
 PY
 )
 "$tmp/probe" "$tmp" edit
+if [ "${1:-}" = --self-test ]; then
+  # Each broken copy below starts from this finished draft.
+  mkdir "$tmp/after-edit"
+  cp -R "$tmp/Drafts" "$tmp/Fonts" "$tmp/config.json" "$tmp/clip.json" "$tmp/source.mp4" "$tmp/studio.html" "$tmp/after-edit/"
+fi
 "$tmp/probe" "$tmp" restore
 PYTHONPATH=. python3 checks/media.py "$tmp"
+"$tmp/probe" "$tmp" quit
+grep -rFq 'Saved on quit' "$tmp/Drafts" || { echo "FAIL: quitting lost the last edit" >&2; exit 1; }
+echo "PASS quitting saves the last edit"
 
 mkdir "$tmp/group"
 cp studio.html "$tmp/group/"
@@ -105,6 +113,7 @@ if [ "${1:-}" = --self-test ]; then
   expect_failure 'premature crop flash' flash "$tmp/held"
   sed "s/activeV.addEventListener('play',onVideoPlay);//" studio.html >"$tmp/studio.html"
   expect_failure 'mediaKey: wrong playhead'
+  python3 checks/mutations.py "$tmp"
 fi
 
 if [ "${1:-}" = --resolve ]; then

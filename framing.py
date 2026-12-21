@@ -487,6 +487,28 @@ def panel_changes(video, duration=0.0):
     return pairs
 
 
+def _cached_panel_changes(video, duration):
+    """Decoding the whole preview is slow. Repeat it only for a new preview."""
+    video = Path(video)
+    cache = video.with_name(video.stem + '-panels.json')
+    try:
+        if cache.stat().st_mtime_ns >= video.stat().st_mtime_ns:
+            pairs = json.loads(cache.read_bytes())
+            if isinstance(pairs, list) and pairs and all(
+                    isinstance(p, list) and len(p) == 2 and all(type(x) is int for x in p) for p in pairs):
+                return pairs
+    except (OSError, ValueError):
+        pass
+    pairs = panel_changes(video, duration)
+    if not video.is_file():
+        return pairs
+    try:
+        _atomic_write_bytes(cache, json.dumps(pairs, separators=(',', ':')).encode())
+    except OSError:
+        pass
+    return pairs
+
+
 def align_panel_cuts(plan, video, frames, fps):
     """Avoid showing a held camera or two successive cuts a few frames apart."""
     if plan.get('layouts'):
@@ -494,7 +516,7 @@ def align_panel_cuts(plan, video, frames, fps):
     if len(plan['shots']) < 2 and len(plan['splitShots']) < 2:
         return
     try:
-        changes = panel_changes(video, frames / fps if fps else 0.0)
+        changes = _cached_panel_changes(video, frames / fps if fps else 0.0)
     except (OSError, subprocess.SubprocessError):
         return  # Keep the face and audio suggestions if the optional pass fails.
 

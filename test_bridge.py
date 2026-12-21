@@ -407,6 +407,34 @@ class BridgeTests(unittest.TestCase):
                     self.assertEqual(json.loads((cache / 'words.json').read_text()), [[0.0, 0.5, 'Hola']])
 
 
+    def test_transcribe_again_replaces_words_only_on_success(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            src_file = root / 'source.mov'
+            src_file.write_bytes(b'src')
+            media = FakeMediaItem(src_file, fps=24.0, res='1920x1080')
+            tl = FakeTimeline('orig', 'My Reel', fps='24', w=1080, h=1920, clips=[FakeClip(0, 48, 0, 48, media)])
+            proj = FakeProject([tl])
+            with mock.patch.object(bridge, 'ROOT', root), \
+                 mock.patch.object(bridge, 'p', proj, create=True), \
+                 mock.patch.object(bridge, 't', tl, create=True), \
+                 mock.patch.object(bridge, 'pool', FakePool(proj), create=True):
+                cur = bridge.describe(marked=False)
+                cache = root / 'Drafts' / cur['key']
+                cache.mkdir(parents=True)
+                (cache / 'preview-v4.mp4').write_bytes(b'x')
+                words = cache / 'words.json'
+                words.write_text('[[0,1,"Old"]]')
+                with mock.patch.object(bridge, 'transcribe', side_effect=bridge.Cancelled('Cancelled.')), \
+                     self.assertRaises(bridge.Cancelled):
+                    bridge.transcribe_again(cur)
+                self.assertEqual(words.read_text(), '[[0,1,"Old"]]')
+                with mock.patch.object(bridge, 'transcribe', return_value=[[0, 1, 'New']]):
+                    self.assertEqual(bridge.transcribe_again(cur), dict(words=[[0, 1, 'New']]))
+                    self.assertEqual(json.loads(words.read_text()), [[0, 1, 'New']])
+                    with self.assertRaises(ValueError):
+                        bridge.transcribe_again(dict(cur, key='other'))
+
     def test_valid_cut_and_apply_support_independent_split_panel_zoom(self):
         self.assertTrue(bridge.valid_cut([0, 'split', .3, .7, .95, .28, .28, .6328125]))
         self.assertFalse(bridge.valid_cut([0, 'split', .3, .7, .95, .28, .28, 5.0]))

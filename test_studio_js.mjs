@@ -797,4 +797,70 @@ assert.equal(video.paused, false, 'Video element must remain playing after click
 assert.equal(video.currentTime, 4, 'Video element must seek to clicked shot start');
 api.pausePlayer();
 
+// Test Q: Space presses a focused button instead of playing. Backspace on a slider keeps the shot.
+const keydown = (key, el) => {
+  documentStub.activeElement = el;
+  for (const fn of ctx.window.listeners.keydown) fn({ key, code: key === ' ' ? 'Space' : key, preventDefault() {}, stopImmediatePropagation() {} });
+  documentStub.activeElement = null;
+};
+documentStub.querySelector('#settingsModal').hidden = true;
+documentStub.querySelector('#shade').hidden = true;
+const removeButton = documentStub.querySelector('#removeShotBtn');
+let removed = 0;
+removeButton.click = () => { removed++; };
+keydown(' ', { tagName: 'BUTTON', matches: s => s.includes('button:focus-visible') });
+assert.equal(api.playbackState().playing, false, 'Space on a focused button must not start playback');
+keydown('Backspace', { tagName: 'INPUT', type: 'range', matches: () => false });
+assert.equal(removed, 0, 'Backspace on a slider must not remove a shot');
+keydown('Backspace', { tagName: 'BUTTON', matches: () => false });
+assert.equal(removed, 1);
+keydown(' ', { tagName: 'BUTTON', matches: () => false });
+assert.equal(api.playbackState().playing, true, 'Space after a mouse click still plays');
+api.pausePlayer();
+
+// Test R: every caption frame is sent once, grouped by picture, and Cancel names its job.
+api.setState({ d: { ...shotClickClip, id: ['p', 't'], key: 'k', frames: 600, words: [] }, shots: [[0, 0]],
+  groups: [{ start: 1, end: 2, text: 'Hola', at: [1] }], index: 0, singleShot: false, fullSplit: false });
+documentStub.querySelector('#captions').checked = true;
+ctx.window.webkit.messageHandlers.studio.postMessage = async msg => { sentMessages.push(msg); return msg.action === 'finish' ? { file: '/tmp/a.mp4', name: 'a.mp4' } : true; };
+documentStub.createElement = tag => Object.assign(makeEl(tag), { toDataURL: () => 'data:,x' });
+sentMessages.length = 0;
+await api.apply(false, true);
+const frames = sentMessages.filter(m => m.action === 'frame');
+assert.equal(frames.reduce((n, m) => n + m.count, 0), 600);
+assert.ok(frames.length < 20 && frames.every(m => m.count <= 120), 'Unchanged pictures must be grouped: ' + frames.length);
+assert.deepEqual(sentMessages.map(m => m.action).filter((a, i, all) => a !== all[i - 1]), ['save', 'checkSpace', 'begin', 'frame', 'finish']);
+assert.equal(sentMessages.find(m => m.action === 'begin').fileOnly, true);
+documentStub.querySelector('#cancel').onclick();
+assert.equal(sentMessages.at(-1).action, 'cancelJob');
+assert.equal(sentMessages.at(-1).op, sentMessages.find(m => m.action === 'finish').op);
+
+// Test S: cancelling a load keeps the open clip. Cancelling a video export names the timeline already made.
+const statusText = () => documentStub.querySelector('#status').textContent;
+const respond = replies => { ctx.window.webkit.messageHandlers.studio.postMessage = async msg => {
+  const reply = replies[msg.action];
+  if (reply instanceof Error) throw reply;
+  return reply ?? true;
+}; };
+const list = { items: [], active: 'other', project: 'p' };
+respond({ list, load: new Error('SC_CANCELLED') });
+await api.load();
+assert.equal(statusText(), api.STRINGS.en.loadCancelled);
+assert.equal(api.edits().groups[0].text, 'Hola', 'The open clip must survive a cancelled load');
+assert.equal(documentStub.querySelector('#source').value, 't');
+respond({ list, finish: { name: 'Reel 2', id: ['p', 'new'], record: 0, marked: false }, export: new Error('SC_CANCELLED') });
+await api.apply(true, true);
+assert.equal(statusText(), api.STRINGS.en.cancelledAfterTimeline.replace('{name}', 'Reel 2'));
+respond({ list, finish: new Error('SC_CANCELLED_FORCED') });
+await api.apply(true, false);
+assert.equal(statusText(), api.STRINGS.en.cancelForced);
+
+// Test T: all interface text is used and exists in both languages.
+const strings = scriptSrc.slice(scriptSrc.indexOf('const STRINGS={'), scriptSrc.indexOf('\n};\n', scriptSrc.indexOf('const STRINGS={')));
+const code = scriptSrc.replace(strings, '');
+const { en, es } = api.STRINGS;
+const stale = [...new Set([...Object.keys(en), ...Object.keys(es)])]
+  .filter(k => !(k in en) || !(k in es) || !new RegExp(`['"\`]${k}['"\`]`).test(code));
+assert.equal(stale.join(), '', 'Unused or untranslated text');
+
 console.log('studio.html JS logic tests OK');

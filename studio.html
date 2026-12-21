@@ -1,34 +1,34 @@
 <!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src file:; font-src file:; img-src data:;">
 <style>
-*{box-sizing:border-box}body{margin:0;background:#1c1c1c;color:#e1e1e1;font:14px -apple-system,sans-serif;display:grid;grid-template-rows:52px 1fr auto auto 60px;height:100vh;--accent:#b3b3b3;--dim:#a8a8a8;--preview-w:35%;--dock-h:156px;accent-color:var(--accent)}button,input,select{font:inherit;color:inherit}button,select{border:none;background:none;cursor:pointer;border-radius:7px;padding:8px 12px}button:hover,select{background:#333333}button:disabled{opacity:.55;cursor:default}header,footer,.row,nav{display:flex;align-items:center;gap:12px}header,footer{padding:0 18px;background:#232323}header strong{font-size:17px;letter-spacing:-.4px}header svg{color:var(--accent)}
-#title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;color:var(--dim);font-size:12px}main{position:relative;display:grid;grid-template-columns:minmax(200px,var(--preview-w)) 6px minmax(320px,1fr);min-height:0}aside{background:#121212;display:flex;flex-direction:column;padding:12px 10px;min-height:0}
+*{box-sizing:border-box}body{margin:0;display:grid;height:100vh;--preview-w:35%;--dock-h:156px;accent-color:var(--accent)}button,input,select{font:inherit;color:inherit}button,select{border:none;background:none;cursor:pointer;border-radius:7px;padding:8px 12px}button:hover,select{background:#333333}button:disabled{opacity:.55;cursor:default}header,footer,.row,nav{display:flex;align-items:center;gap:12px}header strong{font-size:17px}header svg{color:var(--accent)}
+#title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;color:var(--dim);font-size:12px}main{position:relative;display:grid;grid-template-columns:minmax(200px,var(--preview-w)) 6px minmax(320px,1fr);min-height:0}aside{display:flex;flex-direction:column;min-height:0}
 .previewStage{display:grid;place-items:center;container-type:size;flex:1;min-height:0}
-#guideBar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 10px;font-size:12px;margin-top:8px;color:var(--dim)}
+#guideBar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:8px;color:var(--dim)}
 #guideBar label{display:flex;align-items:center;gap:3px;cursor:pointer}
 #guideBar label:has(:checked){color:var(--accent)}
 #guides{position:absolute;inset:0;z-index:3;pointer-events:none}
 #guides svg{width:100%;height:100%;display:block}
 #guides .chrome{filter:drop-shadow(0 3px 6px #0009)}
-#paneSplitter{background:#1e1e1e;cursor:ew-resize;position:relative;transition:background .12s}
+#paneSplitter{cursor:ew-resize;position:relative;transition:background .12s}
 #paneSplitter::after{content:'';position:absolute;top:50%;left:2px;width:2px;height:36px;transform:translateY(-50%);border-radius:2px;background:#424242;transition:background .12s}
 #paneSplitter:hover,#paneSplitter.dragging{background:#323232}
 #paneSplitter:hover::after,#paneSplitter.dragging::after{background:var(--accent)}
-#dockSplitter{height:6px;background:#1e1e1e;cursor:ns-resize;position:relative;border-top:1px solid #2f2f2f;transition:background .12s}
+#dockSplitter{height:6px;cursor:ns-resize;position:relative;border-top:1px solid #2f2f2f;transition:background .12s}
 #dockSplitter::after{content:'';position:absolute;left:50%;top:1px;width:44px;height:3px;transform:translateX(-50%);border-radius:2px;background:#424242;transition:background .12s}
 #dockSplitter:hover,#dockSplitter.dragging{background:#323232}
-#dockSplitter:hover::after,#dockSplitter.dragging::after{background:var(--accent)}figure{position:relative;overflow:hidden;height:min(calc(100cqh - 4px),172cqw);aspect-ratio:9/16;margin:0;border-radius:9px;background:#0e0e0e;box-shadow:0 8px 28px #00000066}video,figure canvas{position:absolute;width:100%;height:100%;object-fit:cover}figure video{opacity:1;pointer-events:none;z-index:0}figure canvas{top:25%;height:50%;object-fit:fill;z-index:2}
-#footage{top:0;height:100%;z-index:1;background:#0e0e0e}section{display:flex;flex-direction:column;min-height:0;padding:12px 20px}nav{border-bottom:1px solid #3f3f3f;gap:20px;margin-bottom:10px}nav button{padding:5px 0 10px;border-radius:0;color:var(--dim);font-weight:600}nav button[aria-pressed=true]{border-bottom:2px solid var(--accent);color:var(--accent)}
-#filters{gap:4px;margin-bottom:8px}
-#filters button{font-size:12px;padding:5px 12px;color:var(--dim);border-radius:24px}
+#dockSplitter:hover::after,#dockSplitter.dragging::after{background:var(--accent)}figure{position:relative;overflow:hidden;height:min(calc(100cqh - 4px),172cqw);aspect-ratio:9/16;margin:0;background:#0e0e0e;box-shadow:0 8px 28px #00000066}video,figure canvas{position:absolute;width:100%;height:100%;object-fit:cover}figure video{opacity:1;pointer-events:none;z-index:0}figure canvas{top:25%;height:50%;object-fit:fill;z-index:2}
+#footage{top:0;height:100%;z-index:1;background:#0e0e0e}section{display:flex;flex-direction:column;min-height:0}nav{border-bottom:1px solid #3f3f3f;margin-bottom:10px}nav button{color:var(--dim);font-weight:600}nav button[aria-pressed=true]{border-bottom:2px solid var(--accent)}
+#filters{margin-bottom:8px}
+#filters button{color:var(--dim)}
 #filters [aria-pressed=true]{background:#404040;color:white}
-#gallery{display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px;overflow:auto;align-content:start;padding:3px;flex:1;min-height:0}
+#gallery{display:grid;grid-auto-rows:max-content;gap:10px;overflow:auto;align-content:start;padding:3px;flex:1;min-height:0}
 #gallery button{min-height:fit-content;padding:0 0 7px;overflow:hidden;background:#2b2b2b;font-size:12px;text-align:left}
 #gallery button:hover{background:#3c3c3c}
 #gallery button[aria-pressed=true]{outline:2px solid var(--accent)}
 #gallery canvas{display:block;width:100%;background:#141414;margin-bottom:6px}
 #gallery span{padding-left:10px}
-.options{font-size:12px;justify-content:space-between;margin-top:10px;color:var(--dim)}select{padding:5px;color:white}footer{justify-content:space-between;font-size:13px;color:var(--dim);border-top:1px solid #2e2e2e}
-#apply{font-weight:650;background:var(--accent);color:#1e1e1e;padding:10px 18px;white-space:nowrap}
+.options{font-size:12px;justify-content:space-between;margin-top:10px;color:var(--dim)}footer{justify-content:space-between;font-size:13px;color:var(--dim);border-top:1px solid #2e2e2e}
+#apply{font-weight:650;background:var(--accent);color:#1e1e1e;white-space:nowrap}
 #apply:hover{background:#cbcbcb}
 #lines{overflow:auto;flex:1}
 #lines div{padding:5px 6px;border-bottom:1px solid #333333;display:flex;align-items:center}
@@ -36,18 +36,15 @@
 #lines input{background:transparent;min-width:0;flex:1;border:0;padding:6px}
 #lines button{color:var(--accent);font-size:12px;font-variant-numeric:tabular-nums}
 #hint{font-size:13px;color:var(--dim);margin:0 0 10px}
-#status{line-height:1.4;overflow-wrap:anywhere;font-size:12px}
-#play{width:34px;height:30px;padding:0;display:grid;place-items:center;background:#353535;font-size:13px}
+#status{line-height:1.4;overflow-wrap:anywhere}
+#play{width:34px;height:30px;padding:0;display:grid;place-items:center;font-size:13px}
 #play:hover{background:#4a4a4a}
-#clock{font-size:12px;color:#d2d2d2;font-variant-numeric:tabular-nums;min-width:74px}
+#clock{font-size:12px;color:#d2d2d2;font-variant-numeric:tabular-nums}
 #status.error{color:#ffb687}[hidden]{display:none!important}:focus-visible{outline:2px solid #ffb687}
-
-#marks{background:#404040;color:#d8d8d8;font-weight:600}
-#marks:hover{background:#545454}
-#framing{flex:1;min-height:0;display:flex;flex-direction:column;gap:9px;overflow:auto;padding-right:2px}
-#shotModes{display:flex;background:#121212;border-radius:9px;padding:3px}
-#shotModes button{flex:1;color:var(--dim);font-weight:600}
-#shotModes [aria-pressed=true]{background:#434343;color:white}
+#marks{font-weight:600}
+#framing{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;padding-right:2px}
+#shotModes{display:flex}
+#shotModes button{color:var(--dim);font-weight:600}
 #singlePanel{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 #singleSource{position:relative;margin:auto;overflow:hidden;border-radius:7px;touch-action:none;cursor:grab}
 #singleSource:active{cursor:grabbing}
@@ -56,25 +53,20 @@
 #singleBox:before,#singleBox:after{content:"";position:absolute;inset:33.33% 0;border-block:1px solid #fff5}
 #singleBox:after{inset:0 33.33%;border:0;border-inline:1px solid #fff5}
 #framing p{font-size:12px;color:var(--dim);margin:0;line-height:1.4}
-.framing-card{background:#232323;border:1px solid #373737;border-radius:10px;padding:10px 13px;display:flex;flex-direction:column;gap:8px}
-.framing-checks{display:flex;align-items:center;flex-wrap:wrap;gap:16px}
 .split-zoom-row{display:flex;align-items:center;gap:10px;padding-top:6px;border-top:1px solid #313131;font-size:12px;color:var(--dim)}
 .split-zoom-row input{flex:1;min-width:80px}
 .split-zoom-row output{min-width:42px;text-align:right;color:#dadada;font-weight:600;font-variant-numeric:tabular-nums}
-
-#timelineDock{background:#161616;height:var(--dock-h);min-height:135px;max-height:420px;padding:7px 16px 10px;display:flex;flex-direction:column;gap:7px;min-width:0}
-.tl-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto}
+#timelineDock{height:var(--dock-h);min-height:135px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.tl-bar{display:flex;align-items:center;flex-wrap:wrap;flex:0 0 auto}
 .tl-sep{width:1px;height:18px;background:#333333;margin:0 2px}
-.tl-bar .tl-tool{background:#2e2e2e;font-size:12px;padding:5px 10px}
 .tl-bar .tl-tool:hover:not(:disabled){background:#444444}
 .tl-bar .tl-tool.danger{color:#ffb4a2}
 .tl-bar .tl-tool.danger:hover:not(:disabled){background:#404040;color:#d6d6d6}
 #fullSplitBtn[aria-pressed=true]{background:#555555;color:#e6e6e6;outline:1px solid #c5c5c5}
-.zoom-group{margin-left:auto;display:flex;background:#212121;border-radius:7px;padding:2px;gap:2px}
-.zoom-group button{background:none;font-size:11px;padding:4px 8px;border-radius:5px;color:var(--dim)}
+.zoom-group{margin-left:auto;display:flex;border-radius:7px}
+.zoom-group button{font-size:11px}
 .zoom-group button[aria-pressed=true]{background:#434343;color:#fff}
-
-#tlWrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;background:#101010;border:1px solid #2f2f2f;border-radius:9px;padding:6px 10px 8px;user-select:none;-webkit-user-select:none}
+#tlWrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;border-radius:9px;user-select:none;-webkit-user-select:none}
 #tlScroll{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;padding-bottom:3px;scrollbar-gutter:stable}
 #tlTrack{position:relative;flex:0 0 auto;min-width:100%;height:100%;min-height:84px;display:flex;flex-direction:column}
 #tlRuler{position:relative;flex:0 0 20px;border-bottom:1px solid #2a2a2a;cursor:ew-resize;font-size:10px;color:#8b8b8b;font-variant-numeric:tabular-nums}
@@ -97,16 +89,12 @@
 .tl-word{position:absolute;top:2px;bottom:2px;background:#606060;border-radius:2px;opacity:.65;pointer-events:none}
 #tlPlayhead{position:absolute;top:0;bottom:0;width:2px;background:#fff;pointer-events:none;z-index:6;box-shadow:0 0 6px #000a}
 #tlPlayhead::before{content:'';position:absolute;top:0;left:-5px;border-left:6px solid transparent;border-right:6px solid transparent;border-top:7px solid #fff}
-
-#shotInspector{background:#232323;border:1px solid #373737;border-radius:10px;padding:10px 13px;display:flex;flex-direction:column;gap:9px}
+#shotInspector{display:flex;flex-direction:column}
 .insp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .insp-title{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
-.insp-actions{display:flex;gap:6px;flex-wrap:wrap}
-.insp-actions button{background:#353535;font-size:12px;padding:5px 9px}
-.insp-actions button:hover{background:#4a4a4a}
 .tl-clip.extra,.mode-pills button.extra[aria-pressed=true]{background:#343434;border-color:#8a8a8a;color:#d9d9d9}
 .mode-pills{display:flex;gap:6px;flex-wrap:wrap}
-.mode-pills button{flex:1;min-width:92px;background:#2e2e2e;border:1px solid #424242;font-size:12px;font-weight:600;padding:8px 10px}
+.mode-pills button{flex:1;border:1px solid #424242;font-size:12px;font-weight:600}
 .mode-pills button:hover{background:#3e3e3e}
 .mode-pills button[aria-pressed=true].m-0{background:#373737;border-color:#858585;color:#dcdcdc}
 .mode-pills button[aria-pressed=true].m-1{background:#424242;border-color:#a1a1a1;color:#e0e0e0}
@@ -117,7 +105,6 @@
 .cut-nudge .cut-time{color:#dadada;font-weight:600;font-variant-numeric:tabular-nums;padding:0 4px}
 .cut-nudge .danger{margin-left:auto;color:#ffb4a2}
 .cut-nudge .danger:hover{background:#404040;color:#d6d6d6}
-
 #framing label,footer label{display:flex;align-items:center;gap:5px;white-space:nowrap}
 .status-wrap{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
 .status-wrap #status{flex:1;min-width:0}
@@ -134,14 +121,13 @@ body.busy{cursor:progress}
 #loadingProgressBar{height:100%;background:var(--accent);border-radius:999px;transform:translateX(-100%);transition:transform .12s linear}
 #intro{line-height:1.6;padding:20px;max-width:440px}
 #intro b{color:#bebebe}
-
-#source{min-width:105px;max-width:290px;flex:1;text-overflow:ellipsis}header{gap:8px;padding:0 15px}
+#source{flex:1;text-overflow:ellipsis}
 #settingsBtn{font-size:17px;padding:6px 8px;display:grid;place-items:center}header label{color:var(--dim);font-size:12px}
 .adjust{display:flex;align-items:center;gap:6px;width:100%;font-size:11px;color:var(--dim);padding:3px 4px 5px}
 .adjust input{min-width:40px;flex:1}
 .adjust button{padding:4px 6px;background:#393939;font-size:12px}
 .shot .time{font-variant-numeric:tabular-nums}
-#delivery{overflow:auto;display:flex;flex-direction:column;gap:14px;padding:5px 2px}
+#delivery{overflow:auto;display:flex;flex-direction:column}
 #delivery h3,#delivery p{margin:0}
 #delivery p{color:var(--dim);font-size:13px;line-height:1.5}
 #delivery label:not(.row),.field{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:8px}
@@ -149,31 +135,26 @@ body.busy{cursor:progress}
 .path-row{display:flex;align-items:center;gap:6px;min-width:0}
 .path-box{flex:1;min-width:0;background:#2a2a2a;border:1px solid #3c3c3c;border-radius:6px;padding:8px 10px;font-size:12px;color:#d2d2d2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .path-row button{padding:7px 10px;font-size:12px;white-space:nowrap}
-#filename{background:#333333;padding:9px;border:none;border-radius:6px;min-width:0}
+#filename{padding:9px;border-radius:6px}
 #delivery select{padding:9px}
 #delivery button,#reveal{background:#404040;font-weight:600}
 #delivery button:hover,#reveal:hover{background:#4d4d4d}
 #reveal{white-space:nowrap}
 #delivery label.row{gap:6px}
-
-#settingsModal{position:fixed;inset:0;background:#0e0d12b8;display:grid;place-items:center;z-index:20;padding:18px}
+#settingsModal{inset:0;background:#0e0d12b8;display:grid;place-items:center;z-index:20;padding:18px}
 .modal-card{width:min(470px,100%);background:#232323;border:1px solid #424242;border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:16px;box-shadow:0 18px 48px #0000007a}
 .modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .modal-head h2{margin:0;font-size:16px}
 .modal-head button{padding:4px 9px;font-size:18px;color:var(--dim)}
 .setting-row{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:10px}
-.setting-row select{background:#333333;padding:8px 10px}
+.setting-row select{background:#333333}
 .setting-check{display:flex;align-items:center;gap:8px;font-size:13px;color:#d7d7d7}
 .modal-card .path-row button{background:#404040;font-weight:600}
 .modal-card .path-row button:hover{background:#4d4d4d}
-.modal-note{margin:0;font-size:12px;color:var(--dim);line-height:1.45}
-
-@media(max-width:850px){header strong{display:none}header button{padding:7px}nav{gap:14px}}
-nav{gap:clamp(7px,1.3vw,20px);overflow-x:auto;flex-shrink:0;font-size:13px}
+nav{overflow-x:auto;flex-shrink:0;font-size:13px}
 #people{container-type:inline-size;min-height:0;overflow:auto;padding-right:4px;padding-bottom:12px}
-.peopleHead,.person,.colorToggle,#viewTimes,.pairRow,.removeConfirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.peopleHead,.person,#viewTimes,.pairRow,.removeConfirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .peopleHead{justify-content:space-between;margin:2px 0 10px}
-#people button,.pairRow select,#lines select{font-size:12px;padding:6px 9px;background:#323232}
 #people #newPerson{background:var(--accent);color:#1c1c1c;font-weight:600}
 #sourceView{position:relative;max-width:480px;margin:auto;background:#141414;border-radius:8px;overflow:hidden;user-select:none;-webkit-user-select:none}
 #wide{display:block;width:100%;height:auto}
@@ -217,7 +198,6 @@ figure.can-reframe.dragging{cursor:grabbing}
 #viewTimes button{flex:1;white-space:nowrap}
 #people button[aria-pressed=true]{background:#434343;color:white;box-shadow:inset 0 -2px var(--accent)}
 #people p,.person small{color:var(--dim);font-size:12px;line-height:1.4;margin:7px 0}
-.colorToggle{font-weight:550;font-size:13px;padding:8px 0;border-bottom:1px solid #3f3f3f}
 .person{padding:9px 0;border-bottom:1px solid #333333;gap:7px}
 .person canvas{border:2px solid var(--pc);border-radius:50%;width:39px;height:39px;background:#141414}
 .personInfo{flex:1;min-width:85px}
@@ -243,17 +223,16 @@ figure.can-reframe.dragging{cursor:grabbing}
  .person{gap:5px}
  #people .pin{max-width:30%;font-size:10px;padding:2px 4px}
 }
-body{position:relative;background:#111;color:#eee;font:500 13px SZ,system-ui;--accent:#eee;--dim:#aaa;grid-template-rows:51px minmax(0,1fr) auto auto 50px;overflow:hidden;color-scheme:dark;isolation:isolate}header,footer{background:#191919;gap:8px;padding:0 12px}header strong{display:block;font:12px Wide;letter-spacing:1px;white-space:nowrap;margin-right:auto}header button,select,.tl-bar .tl-tool,#people button,.pairRow select,#lines select{background:#242424;border:1px solid #383838;font-size:12px;padding:6px 8px}
+body{position:relative;background:#111;color:#eee;font:500 13px SZ,system-ui;--accent:#eee;--dim:#aaa;grid-template-rows:51px minmax(0,1fr) auto auto 50px;overflow:hidden;color-scheme:dark;isolation:isolate}header,footer{background:#191919;gap:8px;padding:0 12px}header strong{display:block;font:12px Wide;letter-spacing:1px;white-space:nowrap}header button,select,.tl-bar .tl-tool,#people button,.pairRow select,#lines select{background:#242424;border:1px solid #383838;font-size:12px;padding:6px 8px}
 #source{min-width:0;max-width:185px}
 #sourceLabel{display:none}
 #title{max-width:175px}
 #marks{background:#eee;color:#111}
 #marks:hover{background:#ccc}aside{background:#080808;padding:10px 6px}figure{border-radius:5px}
-#guideBar{gap:4px;font-size:11px}
-#platform{width:85%;text-align:center}
+#guideBar{font-size:11px}
 #paneSplitter,#dockSplitter{background:#171717}section{padding:12px;min-width:0}nav,#shotModes{background:#080808;border:1px solid #303030;border-radius:8px;gap:2px;padding:3px}nav button,#shotModes button{font-size:12px;padding:7px 2px;flex:1;border-radius:5px}nav button[aria-pressed=true],#shotModes [aria-pressed=true]{background:#373737;color:white;border:0}
 #framing{gap:10px}
-.framing-card,#shotInspector{background:#181818;border:1px solid #303030;border-radius:8px}
+#shotInspector{background:#181818;border:1px solid #303030;border-radius:8px}
 #shotInspector:empty{display:none}
 .mode-pills button,.tl-clip[class*=side]{--tone:#ffcb78;background:color-mix(in srgb,var(--tone) 15%,#101010)!important;color:var(--tone)!important;border-color:color-mix(in srgb,var(--tone) 48%,#151515)!important}
 .mode-pills button[aria-pressed=true],.tl-clip.selected[class*=side]{background:var(--tone)!important;color:#111!important;outline:none}
@@ -266,12 +245,9 @@ body{position:relative;background:#111;color:#eee;font:500 13px SZ,system-ui;--a
 .tl-bar .tl-tool{padding:5px 7px;font-size:11px}
 #play{background:#eee;color:#111}
 #clock{min-width:72px}
-#guideBar label{white-space:nowrap}
 .options{gap:5px}
 .options label{display:flex;align-items:center;gap:3px}
 #gallery{grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}
-#filters{flex-wrap:wrap}
-#filters button{padding:5px 9px}
 #apply{padding:8px 10px}
 #peopleList{padding-bottom:18px}
 #status{font-size:11px}
@@ -287,13 +263,11 @@ body{position:relative;background:#111;color:#eee;font:500 13px SZ,system-ui;--a
 .zoom-group button:hover:enabled{background:#393939}
 .zoom-group button:disabled{opacity:.42}
 #guideBar{padding-top:4px}
-#shotInspector{gap:14px}
 #delivery input{min-width:0}
 #guideBar input[type=checkbox]{appearance:none;display:inline-block;width:25px;height:15px;margin:0 3px 0 0;border-radius:20px;background:#414141;cursor:pointer;padding:2px}
 #guideBar input:before{display:block;content:'';background:#ccc;width:11px;height:11px;border-radius:50%}
 #guideBar input:checked{background:#eee}
 #guideBar input:checked:before{background:#111;transform:translateX(10px)}
-#guideBar{gap:8px 12px}
 #guideBar label{white-space:nowrap}
 #filters{gap:4px}
 #filters button{font-size:11px;padding:5px 8px;border-radius:5px}
@@ -307,13 +281,13 @@ body{position:relative;background:#111;color:#eee;font:500 13px SZ,system-ui;--a
 #timelineDock #fullSplitBtn[aria-pressed=true]{background:#ffcb78;color:#161616}
 #shotInspector{padding:14px;gap:16px}
 #shotInspector .mode-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-#shotInspector .mode-pills button{min-width:0;font-size:12px;padding:10px 5px;overflow-wrap:anywhere}
+#shotInspector .mode-pills button{min-width:0;font-size:12px;padding:10px 5px}
 #framingChoices{margin-bottom:12px}
 #framingChoices button{min-width:110px;overflow-wrap:anywhere}
 #splitEditor .split-source{max-width:370px}
 #shotInspector .openReframe{background:#393939;font-size:13px}
 #shotInspector .openReframe:hover{background:#494949}
-#delivery #direct{background:#f2f2f2;color:#111;padding:10px}
+#delivery #direct{background:#f2f2f2;color:#111}
 #delivery #direct:hover{background:#ddd}
 #shade,#loadingOverlay{position:absolute;inset:0;display:grid;place-items:center;background:#000a}
 #shade{z-index:45;padding:14px}
@@ -371,6 +345,9 @@ header strong{margin-right:5px}
 #historyTools button:disabled{opacity:.36}
 #historyTools button:enabled:hover{background:#404040}
 #redo svg{transform:scaleX(-1)}
+.tl-clip:focus-visible,.tl-handle:focus-visible{outline:2px solid #ffb687!important;outline-offset:1px;z-index:6}
+#retranscribe{display:block;align-self:flex-start;justify-self:start;margin:0 0 12px;padding:7px 12px;font-size:12px;background:#242424;border:1px solid #3c3c3c;border-radius:7px}
+#storageNote{grid-column:2;margin:0;font-size:12px;color:var(--dim)}
 </style>
 <header><strong>[/]　SOCIAL CLIPPER</strong>
 <div id="historyTools"><button id="undo" disabled></button><button id="redo" disabled></button></div>
@@ -414,7 +391,7 @@ header strong{margin-right:5px}
 <div id="shotInspector"></div>
 
 </div>
-<div class="row" id="filters"></div><div id="gallery"></div><p id="hint" hidden></p><div id="lines" hidden></div>
+<div class="row" id="filters"></div><div id="gallery"></div><p id="hint" hidden></p><button id="retranscribe" hidden></button><div id="lines" hidden></div>
 <div class="row options"><label><span id="sizeLabel">Size</span> <select id="size"><option value=".066">Small</option><option selected value=".081">Medium</option><option value=".1">Large</option></select></label><label><span id="posLabel">Position</span> <select id="pos"><option value=".42">Upper</option><option value=".54">Middle</option><option selected value=".65">Lower</option></select></label><label><span id="accentLabel">Accent</span> <input type="color" id="color" value="#ffde73"></label></div>
 </section><div id="loadingOverlay" role="status" aria-live="polite" aria-busy="true"><div class="loading-card"><span class="spinner spinner-lg" aria-hidden="true"></span><span id="loadingText">Connecting to Resolve…</span><div id="loadingProgress" hidden><div id="loadingProgressBar"></div></div></div></div></main>
 <div id="dockSplitter" hidden role="separator" aria-orientation="horizontal" title="Drag to resize timeline (double-click to reset)"></div>
@@ -456,6 +433,7 @@ header strong{margin-right:5px}
 <div class="setting-row"><label id="langLabel" for="langSelect">Language</label><select id="langSelect"><option value="auto">System</option><option value="es">Español</option><option value="en">English</option></select></div>
 <label class="setting-check"><input type="checkbox" id="allowSplitSetting" checked> <span id="allowSplitSettingLabel">Suggest split screen when both speak</span></label>
 <div class="setting-row"><span id="settingsFolderLabel">Export folder</span><div class="path-row"><span class="path-box" id="settingsExportPath"></span><button type="button" id="settingsChooseDir">Choose…</button></div></div>
+<div class="setting-row"><span id="storageLabel">Preview files</span><div class="path-row"><span class="path-box" id="storageSize"></span><button type="button" id="clearStorage">Clear</button></div><p id="storageNote"></p></div>
 
 </div>
 </div>
@@ -485,8 +463,8 @@ const STRINGS={
   source:'Source',sourceAria:'Source timeline',loadActive:'Load active',loadIO:'Load I/O',
   settings:'Settings',close:'Close',language:'Language',systemLang:'System ({lang})',langNameEn:'English',langNameEs:'Spanish',
   allowSplitSetting:'Suggest split screen when both speak',
-  exportFolder:'Export folder',saveTo:'Save to',choose:'Choose…',open:'Open',desktop:'Desktop',
-  playPause:'Play or pause',playhead:'Playhead',
+  exportFolder:'Export folder',saveTo:'Save to',choose:'Choose…',
+  playPause:'Play or pause',
   tabPeople:'Framing',peopleTitle:'People · {n}',
   peopleHint:'Edit names below. Reframe any person on the video or select another label to swap identities.',
   placeNew:'Click a face in the original video to add someone to this view.',
@@ -499,16 +477,16 @@ const STRINGS={
   reframe:'Reframe',reframeVisual:'Edit framing',resetFraming:'Reset framing',done:'Done',
   zoom:'Zoom',horizontal:'Horizontal',vertical:'Vertical',customCrop:'Custom',
   excluded:'Excluded',offView:'Outside this view',shotCount:'{n} shots',
-  linkHere:'Place here',place:'Position',exclude:'Remove',restore:'Restore',confirmRemove:'Remove person',
+  linkHere:'Place here',exclude:'Remove',restore:'Restore',confirmRemove:'Remove person',
   removeInfo:'Remove {name}? {n} shots may change. The next available person will be used, or a center crop if none remain. Audio stays intact.',
   centerCrop:'Center',topPerson:'Top',bottomPerson:'Bottom',swapPair:'Swap top and bottom',
   tabStyles:'Styles',tabTranscript:'Transcript',tabFraming:'Edit',tabExport:'Export',
   filterAll:'All styles',filterEnergetic:'Energetic',filterEditorial:'Editorial',
   size:'Size',sizeSmall:'Small',sizeMedium:'Medium',sizeLarge:'Large',
-  safeZone:'Caption safe zone',guides:'Show guides',guideTip:'Approximate platform controls · Preview only',
+  guideTip:'Approximate platform controls · Preview only',
   position:'Position',posUpper:'Upper',posMiddle:'Middle',posLower:'Lower',accent:'Accent',
   captions:'Captions',reveal:'Show in Finder',cancel:'Cancel',
-  applyCopy:'Apply to copy',createReel:'Save new timeline',plusExport:' + export',
+  createReel:'Save new timeline',
   connecting:'Connecting to Resolve…',
   loading:'Reading the clip, transcribing speech and locating speakers…',
   readyReel:'Review your captions and framing before applying.',
@@ -519,7 +497,6 @@ const STRINGS={
   multipleShots:'Multiple shots',singleShot:'Single shot',
   singleHint:'Drag to set one frame for the entire clip. No automatic cuts or speaker tracking.',
   fullFrame:'Full frame. Zoom in to adjust the framing.',
-  follow:'Follow the speaker',
   fullSplit:'Full split ⬓',
   fullSplitTitle:'Toggle between multi-framing cuts and full-clip split screen',
   originalFraming:'Original framing',
@@ -530,41 +507,45 @@ const STRINGS={
   fullSplitInfo:'Full clip · Split screen',
   fullSplitNote:'Choose two people per view. Views with fewer than two use a single crop.',
   backToCuts:'Back to timeline cuts',
-  speaker:'Speaker {n}',addSpeaker:'+ Add speaker',position:'Position',outerSplit:'Split · outer seats',
-  positionHint:'Position applies to this speaker across shots in this camera view.',
-  groupHint:'Choose a speaker for each shot. In Split, choose who appears above and below.',
-  confReliable:'Drag the handles between shots to adjust cuts.',
-  confUnreliable:'Two seats were hard to detect. Check the crops before enabling Follow.',
-  confCoverage:'One seat disappears in parts of this clip. Auto framing favors the visible host there; manual edits override it.',
-  cutHere:'+ Cut at playhead (X)',resetAuto:'Reset to auto',zoomFit:'Fit',
-  shots:'Shots',left:'Left',right:'Right',splitMode:'Split ⬓',splitShort:'Split',
-  shotLabel:'Shot {n}',jumpTo:'Jump here',splitThisShot:'Cut shot',
+  speaker:'Speaker {n}',addSpeaker:'+ Add speaker',position:'Position',
+  cutHere:'+ Cut at playhead (X)',
+  left:'Left',right:'Right',splitShort:'Split',
+  shotLabel:'Shot {n}',
   startCut:'Start cut',remove:'Remove shot',preview:'Preview cut',
-  framingHelp:'Click the ruler to seek. Press X to cut or Space to play and pause.',
   moveBetweenCuts:'Move the playhead inside a shot to add a cut.',
   shotTooShort:'This shot is too short to split further.',
-  deliveryHeading:'Export from Resolve',fileName:'Name',fileNamePlaceholder:'SC YYYY-MM-DD HH-MM-SS',
+  fileName:'Name',fileNamePlaceholder:'SC YYYY-MM-DD HH-MM-SS',
   format:'Format',codecH264:'H.264 · MP4 · Social',codecHevc:'H.265 · MP4 · Compact',codecProres:'ProRes 422 HQ · MOV · Editing',
   bitrate:'Bitrate',bitrateAuto:'Automatic',
   autoExport:'Save to new timeline',
   exportNote:'Export saves the open Resolve project, including other edits. Files save to {dir}. Duplicate names get a number.',
   directExport:'Export',bothExport:'Export and save to new timeline',
-  exportHintDirty:'Use the button below to create a new Reel with your changes.',
-  exportHintReady:'Current timeline uses the edits already in Resolve.',
   exporting:'Saving your project and rendering in Resolve…',
   exported:'Exported {name} → {path}',
   rendering:'Rendering {style} · {pct}%',
   creatingTimeline:'Creating a new timeline in Resolve…',
   readyInResolve:'Ready in Resolve · {name}',
   cancelled:'Cancelled. Your timeline is unchanged.',
+  cancelling:'Cancelling…',
+  loadCancelled:'Loading cancelled.',
+  cancelledAfterTimeline:'Cancelled. The new timeline {name} is already in Resolve.',
+  cancelForced:'Resolve did not respond, so the job was stopped. Check the project for an unfinished timeline or analysis bin.',
+  retranscribe:'Transcribe again',
+  retranscribeHint:'Replaces every line, including your corrections. Undo brings them back.',
+  retranscribing:'Transcribing speech…',
+  retranscribed:'New transcript ready.',
+  retranscribeCancelled:'Cancelled. Your transcript is unchanged.',
+  storage:'Preview files',clearStorage:'Clear',
+  storageNote:'Previews of other clips are rebuilt the next time you load them. Transcripts, edits and caption movies are kept.',
+  cutLabel:'Cut before shot {n}',
   previewError:'The local preview could not play. Reload the timeline.'
  },
  es:{
   source:'Origen',sourceAria:'Línea de tiempo de origen',loadActive:'Cargar activa',loadIO:'Cargar I/O',
   settings:'Ajustes',close:'Cerrar',language:'Idioma',systemLang:'Sistema ({lang})',langNameEn:'Inglés',langNameEs:'Español',
   allowSplitSetting:'Sugerir pantalla dividida cuando hablan ambas',
-  exportFolder:'Carpeta de exportación',saveTo:'Guardar en',choose:'Cambiar…',open:'Abrir',desktop:'Escritorio',
-  playPause:'Reproducir o pausar',playhead:'Cabezal de reproducción',
+  exportFolder:'Carpeta de exportación',saveTo:'Guardar en',choose:'Cambiar…',
+  playPause:'Reproducir o pausar',
   tabPeople:'Encuadres',peopleTitle:'Personas · {n}',
   peopleHint:'Edita los nombres abajo. Reencuadra a cada persona en el vídeo o elige otra etiqueta para intercambiar identidades.',
   placeNew:'Haz clic en una cara del vídeo original para añadir a alguien a esta vista.',
@@ -577,16 +558,16 @@ const STRINGS={
   reframe:'Reencuadrar',reframeVisual:'Editar encuadre',resetFraming:'Restablecer encuadre',done:'Listo',
   zoom:'Zoom',horizontal:'Horizontal',vertical:'Vertical',customCrop:'Manual',
   excluded:'Excluida',offView:'Fuera de esta vista',shotCount:'{n} planos',
-  linkHere:'Situar aquí',place:'Situar',exclude:'Quitar',restore:'Restaurar',confirmRemove:'Quitar persona',
+  linkHere:'Situar aquí',exclude:'Quitar',restore:'Restaurar',confirmRemove:'Quitar persona',
   removeInfo:'¿Quitar a {name}? Pueden cambiar {n} planos. Se usará otra persona disponible o el centro si no queda nadie. El audio se conserva.',
   centerCrop:'Centro',topPerson:'Arriba',bottomPerson:'Abajo',swapPair:'Intercambiar arriba y abajo',
   tabStyles:'Estilos',tabTranscript:'Transcripción',tabFraming:'Montaje',tabExport:'Exportar',
   filterAll:'Todos',filterEnergetic:'Dinámicos',filterEditorial:'Editoriales',
   size:'Tamaño',sizeSmall:'Pequeño',sizeMedium:'Mediano',sizeLarge:'Grande',
-  safeZone:'Zona segura de subtítulos',guides:'Mostrar guías',guideTip:'Controles aproximados · Solo en la vista previa',
+  guideTip:'Controles aproximados · Solo en la vista previa',
   position:'Posición',posUpper:'Arriba',posMiddle:'Centro',posLower:'Abajo',accent:'Color',
   captions:'Subtítulos',reveal:'Mostrar en Finder',cancel:'Cancelar',
-  applyCopy:'Aplicar en copia',createReel:'Guardar nueva línea de tiempo',plusExport:' + exportar',
+  createReel:'Guardar nueva línea de tiempo',
   connecting:'Conectando con Resolve…',
   loading:'Leyendo el clip, transcribiendo el audio y localizando a los participantes…',
   readyReel:'Revisa los subtítulos y el encuadre antes de aplicar.',
@@ -597,7 +578,6 @@ const STRINGS={
   multipleShots:'Varios planos',singleShot:'Plano único',
   singleHint:'Arrastra para encuadrar todo el clip sin cortes automáticos ni seguimiento.',
   fullFrame:'Imagen completa. Amplía para ajustar el encuadre.',
-  follow:'Seguir a quien habla',
   fullSplit:'Todo en doble ⬓',
   fullSplitTitle:'Alterna entre el timeline con cortes y todo el clip en pantalla dividida',
   originalFraming:'Encuadre original',
@@ -608,40 +588,44 @@ const STRINGS={
   fullSplitInfo:'Clip completo · Pantalla dividida',
   fullSplitNote:'Elige dos personas por vista. Si hay menos de dos, se usa un solo encuadre.',
   backToCuts:'Volver a los cortes',
-  speaker:'Persona {n}',addSpeaker:'+ Añadir persona',position:'Posición',outerSplit:'Doble · extremos',
-  positionHint:'La posición se aplica a esta persona en todos los planos de esta vista.',
-  groupHint:'Elige a una persona por plano. En Doble, elige quién aparece arriba y abajo.',
-  confReliable:'Dos asientos detectados. Arrastra los tiradores entre bloques para ajustar cada cambio.',
-  confUnreliable:'Costó detectar dos asientos. Revisa los encuadres antes de seguir.',
-  confCoverage:'Uno de los asientos desaparece en partes del clip. El encuadre automático prioriza a la persona visible; los cambios manuales prevalecen.',
-  cutHere:'+ Cortar aquí (X)',resetAuto:'Restablecer auto',zoomFit:'Ajustar',
-  shots:'Planos',left:'Izquierda',right:'Derecha',splitMode:'Doble ⬓',splitShort:'Doble',
-  shotLabel:'Tramo {n}',jumpTo:'Ir aquí',splitThisShot:'Dividir plano',
+  speaker:'Persona {n}',addSpeaker:'+ Añadir persona',position:'Posición',
+  cutHere:'+ Cortar aquí (X)',
+  left:'Izquierda',right:'Derecha',splitShort:'Doble',
+  shotLabel:'Tramo {n}',
   startCut:'Corte inicial',remove:'Quitar plano',preview:'Previsualizar',
-  framingHelp:'Haz clic en la regla superior para mover la reproducción. Haz clic en un plano para seleccionarlo, pulsa X para cortar en el cabezal, arrastra tiradores, pellizca para zoom o pulsa Espacio.',
   moveBetweenCuts:'Coloca el cabezal dentro de un plano para añadir un corte.',
   shotTooShort:'Este plano es demasiado corto para dividirlo más.',
-  deliveryHeading:'Exportar desde Resolve',fileName:'Nombre',fileNamePlaceholder:'SC YYYY-MM-DD HH-MM-SS',
+  fileName:'Nombre',fileNamePlaceholder:'SC YYYY-MM-DD HH-MM-SS',
   format:'Formato',codecH264:'H.264 · MP4 · Redes sociales',codecHevc:'H.265 · MP4 · Compacto',codecProres:'ProRes 422 HQ · MOV · Edición',
   bitrate:'Bitrate',bitrateAuto:'Automático',
   autoExport:'Guardar en una nueva línea de tiempo',
   exportNote:'Al exportar se guarda el proyecto abierto en Resolve, incluidos otros cambios. Los archivos se guardan en {dir}. Los nombres repetidos añaden un número.',
   directExport:'Exportar',bothExport:'Exportar y guardar en una nueva línea de tiempo',
-  exportHintDirty:'Usa el botón de abajo para crear un nuevo Reel con tus cambios.',
-  exportHintReady:'La línea de tiempo actual usa los cambios ya guardados en Resolve.',
   exporting:'Guardando el proyecto y exportando en Resolve…',
   exported:'Exportado {name} → {path}',
   rendering:'Renderizando {style} · {pct}%',
   creatingTimeline:'Creando una nueva línea de tiempo en Resolve…',
   readyInResolve:'Listo en Resolve · {name}',
   cancelled:'Cancelado. Tu línea de tiempo no se ha modificado.',
+  cancelling:'Cancelando…',
+  loadCancelled:'Carga cancelada.',
+  cancelledAfterTimeline:'Cancelado. La nueva línea de tiempo {name} ya está en Resolve.',
+  cancelForced:'Resolve no respondió y se detuvo el trabajo. Comprueba si quedó en el proyecto una línea de tiempo o una carpeta de análisis sin terminar.',
+  retranscribe:'Transcribir de nuevo',
+  retranscribeHint:'Sustituye todas las líneas, incluidas tus correcciones. Deshacer las recupera.',
+  retranscribing:'Transcribiendo el audio…',
+  retranscribed:'Nueva transcripción lista.',
+  retranscribeCancelled:'Cancelado. Tu transcripción no ha cambiado.',
+  storage:'Archivos de vista previa',clearStorage:'Vaciar',
+  storageNote:'Las vistas previas de otros clips se vuelven a crear al cargarlos. Se conservan transcripciones, cambios y vídeos de subtítulos.',
+  cutLabel:'Corte antes del tramo {n}',
   previewError:'No se pudo reproducir la vista previa local. Recarga la línea de tiempo.'
  }
 };
 
 let config={language:'auto',systemLang:'en',effectiveLang:'en',allowSplit:true,saveTimeline:true,exportVideo:true,styleIndex:0,styleSize:'.081',stylePos:'.65',styleColor:'',previewPct:35,dockHeight:156,exportDir:'',defaultExportDir:''};
 let activeLang='en',lastStatus={key:'connecting',vars:null,text:null,bad:false};
-let d,groups=[],index=0,filter=0,busy=false,cancelled=false,dirty=false;
+let d,groups=[],index=0,filter=0,busy=false,cancelled=false;
 
 function tr(key,vars){
  let s=STRINGS[activeLang]?.[key]??STRINGS.en[key]??key;
@@ -665,7 +649,24 @@ function setProgress(pct=null){
  const percent=Math.max(0,Math.min(100,pct??0));
  $('#loadingProgressBar').style.transform=`translateX(${percent-100}%)`;
 }
-function lock(on){busy=on;syncHistory();document.body.classList.toggle('busy',on);$('#statusSpinner').hidden=!on;$('#loadingOverlay').hidden=!on;if(!on)setProgress(null);for(let id of ['#source','#settingsBtn'])$(id).disabled=on;$('main').inert=on;$('#timelineDock').inert=on;$('#reload').disabled=$('#marks').disabled=$('#captions').disabled=on;$('#apply').disabled=on||!d;syncGalleryAnimation()}
+// Each cancellable job gets its own id. Swift accepts Cancel while a helper is running.
+let jobId=null,jobCount=0;
+const sendJob=(action,props={})=>send(action,{...props,op:jobId});
+function startJob(){
+ jobId=String(++jobCount);cancelled=false;
+ $('#cancel').hidden=$('#cancel').disabled=false
+}
+function wasCancelled(e){return String(e).includes('SC_CANCELLED')}
+function cancelStatus(e,key,vars=null){
+ if(String(e).includes('SC_CANCELLED_FORCED'))statusKey('cancelForced',null,true);
+ else statusKey(key,vars)
+}
+function bridgeProgress(fraction){if(busy&&!cancelled)setProgress(100*fraction)}
+$('#cancel').onclick=()=>{
+ cancelled=true;$('#cancel').disabled=true;statusKey('cancelling');
+ send('cancelJob',{op:jobId}).catch(()=>{})
+};
+function lock(on){busy=on;syncHistory();document.body.classList.toggle('busy',on);$('#statusSpinner').hidden=!on;$('#loadingOverlay').hidden=!on;if(!on){setProgress(null);$('#cancel').hidden=true}for(let id of ['#source','#settingsBtn'])$(id).disabled=on;$('main').inert=on;$('#timelineDock').inert=on;$('#reload').disabled=$('#marks').disabled=$('#captions').disabled=on;$('#apply').disabled=on||!d;syncGalleryAnimation()}
 
 function applySettings(){
  $('#allowSplitSetting').checked=config.allowSplit!==false;
@@ -784,6 +785,11 @@ function applyLanguage(){
  $('#allowSplitSettingLabel').textContent=tr('allowSplitSetting');
  $('#settingsFolderLabel').textContent=tr('exportFolder');
  $('#settingsChooseDir').textContent=tr('choose');
+ $('#storageLabel').textContent=tr('storage');
+ $('#clearStorage').textContent=tr('clearStorage');
+ $('#storageNote').textContent=tr('storageNote');
+ $('#retranscribe').textContent=tr('retranscribe');
+ $('#retranscribe').title=tr('retranscribeHint');
  renderFilters();
  applySettings();
  updateExportPathUI();
@@ -793,7 +799,16 @@ function applyLanguage(){
  if(lastStatus.key)statusKey(lastStatus.key,lastStatus.vars,lastStatus.bad);
 }
 
-function openSettings(){$('#settingsModal').hidden=false;$('#langSelect').focus()}
+function openSettings(){$('#settingsModal').hidden=false;$('#langSelect').focus();showStorage('storage')}
+async function showStorage(action){
+ $('#clearStorage').disabled=true;
+ try{
+  const bytes=await send(action);
+  $('#storageSize').textContent=(bytes/1e6).toFixed(bytes<1e8?1:0)+' MB';
+  $('#clearStorage').disabled=!bytes
+ }catch(e){status(String(e),true)}
+}
+$('#clearStorage').onclick=()=>showStorage('clearStorage');
 function closeSettings(){$('#settingsModal').hidden=true}
 $('#settingsBtn').onclick=openSettings;
 $('#closeSettings').onclick=closeSettings;
@@ -805,11 +820,15 @@ window.addEventListener('keydown',e=>{
  const el=document.activeElement,tag=el?.tagName;
  const textInput=tag==='TEXTAREA'||el?.isContentEditable||(tag==='INPUT'&&!['range','checkbox','radio','button','color'].includes(el.type));
  if(textInput||tag==='SELECT'||!shade.hidden)return;
+ const space=e.code==='Space'||e.key===' ';
+ // Someone moving with Tab expects Space to press the focused control.
+ if(space&&el?.matches?.('button:focus-visible,input[type=checkbox]:focus-visible'))return;
+ if(tag==='INPUT'&&['Backspace','Delete'].includes(e.key))return;
  const tool={s:'fullSplitBtn',backspace:'removeShotBtn',delete:'removeShotBtn',r:'reset'}[e.key.toLowerCase()]
  if(tool&&!singleShot){e.preventDefault();$('#'+tool).click();return}
  if(['+','=','-'].includes(e.key)){e.preventDefault();zoomBy(e.key==='-'?.5:2);return}
  if(el?.id==='showGuides'||el?.id==='showUI')return;
- if(e.code==='Space'||e.key===' '){
+ if(space){
   e.preventDefault();
   if(playing)pausePlayer();
   else playFrom(playhead>=clipDur()-.05?0:playhead)
@@ -1223,7 +1242,14 @@ function syncUI(){
  if(!d)return;
  const dur=clipDur();
  $('#clock').textContent=fmt(playhead)+' / '+fmt(dur);
- if(!$('#lines').hidden)groups.forEach((g,i)=>$('#lines').children[i]?.classList.toggle('active',playhead>=g.start&&playhead<g.end));
+ if(!$('#lines').hidden){
+  const line=groups.findIndex(g=>playhead>=g.start&&playhead<g.end);
+  if(line!==shownLine){
+   $('#lines').children[shownLine]?.classList.remove('active');
+   $('#lines').children[line]?.classList.add('active');
+   shownLine=line
+  }
+ }
  redraw()
 }
 function advancePlayhead(){
@@ -1373,7 +1399,7 @@ function shift(i,value){
   if(v.frame>shots[i][0])hi=Math.min(hi,v.frame-1)
  }
  shots[i][0]=Math.max(lo,Math.min(hi,Math.round(value)));
- if(view){view.frame=shots[i][0];transcript()}
+ if(view)view.frame=shots[i][0];
  follow=true;selectedShot=i;
  pausePlayer(shots[i][0]/d.fps);
  updateTimelineGeometry();renderInspector();redraw()
@@ -1595,7 +1621,7 @@ function personDetailText(view,id,counts){
 }
 function refreshPeople(){
  placing=null;shownView=null;
- transcript();renderShots();redraw(true);save()
+ renderShots();redraw(true);save()
 }
 function placePerson(view,x,y,seat=-1){
  if(placing===null)return;
@@ -1869,7 +1895,7 @@ function renderPeople(view){
    if(pin)pin.textContent=personName(id);
    scheduleSave()
   };
-  input.onchange=()=>{input.value=personName(id);renderFramingChoices(view);renderShots();transcript();save()};
+  input.onchange=()=>{input.value=personName(id);renderFramingChoices(view);renderShots();save()};
   const detail=document.createElement('small');
   detail.textContent=personDetailText(view,id,counts);
   info.append(input,detail);
@@ -2113,10 +2139,12 @@ function insertShotAt(i,frame){
 }
 function removeShot(i){
  if(fullSplit||shots.length<2)return;
+ const refocus=document.activeElement?.closest?.('#tlShots');
  if(i===0){shots.splice(0,1);shots[0][0]=0}
  else{shots.splice(i,1)}
  selectedShot=Math.max(0,Math.min(shots.length-1,i-1));
- changeShots()
+ changeShots();
+ if(refocus)$('#tlShots').querySelectorAll('.tl-clip')[selectedShot]?.focus()
 }
 function updateTimelineGeometry(){
  const clips=[...$('#tlShots').querySelectorAll('.tl-clip')];
@@ -2134,19 +2162,29 @@ function updateTimelineGeometry(){
   }
   if(i>0&&handles[i-1]){
    handles[i-1].style.left=leftPct+'%';
+   describeHandle(handles[i-1],i)
   }
  })
 }
-let shownOriginal=false;
+function describeHandle(el,i){
+ const [lo,hi]=limits(i),frame=shots[i][0];
+ for(const [name,value] of [['valuemin',lo],['valuemax',hi],['valuenow',frame],['valuetext',(frame/d.fps).toFixed(2)+' s']])el.setAttribute('aria-'+name,value)
+}
+let shownOriginal=false,shownClipState=null,shownWords=null,shownLine=-1;
 function updatePlayheadUI(){
  if(!d||$('#timelineDock').hidden)return;
  if(shownOriginal!==originalFraming())return renderShots();
  const pct=Math.max(0,Math.min(100,(playhead/clipDur())*100));
  $('#tlPlayhead').style.left=pct+'%';
- const active=shotIndex();
+ const active=shotIndex(),whole=singleShot||fullSplit||shownOriginal;
+ const showActive=singleShot||follow||shownOriginal;
+ const state=[active,selectedShot,whole,showActive].join();
+ if(state===shownClipState)return;
+ shownClipState=state;
  [...$('#tlShots').querySelectorAll('.tl-clip')].forEach((el,i)=>{
-  el.classList.toggle('active',i===active&&(singleShot||follow||shownOriginal));
-  el.classList.toggle('selected',singleShot||fullSplit||shownOriginal||i===selectedShot)
+  el.classList.toggle('active',i===active&&showActive);
+  el.classList.toggle('selected',whole||i===selectedShot);
+  if(!whole)el.setAttribute('aria-pressed',i===selectedShot)
  })
 }
 
@@ -2560,15 +2598,16 @@ function renderShots(){
  const dur=clipDur();
  renderRuler(true);
  // Speech word blocks
- const speech=$('#tlSpeech');speech.replaceChildren();
- for(const w of d.words||[]){
+ const speech=$('#tlSpeech'),rebuild=shownWords!==d.words;
+ if(rebuild){speech.replaceChildren();shownWords=d.words}
+ for(const w of rebuild&&d.words||[]){
   const bar=document.createElement('div');bar.className='tl-word';
   bar.style.left=Math.max(0,(w[0]/dur)*100)+'%';
   bar.style.width=Math.max(0.25,((w[1]-w[0])/dur)*100)+'%';
   speech.append(bar)
  }
  // Shot blocks & draggable crossover handles
- const lane=$('#tlShots');lane.replaceChildren();
+ const lane=$('#tlShots');lane.replaceChildren();shownClipState=null;
 
  if(singleShot||fullSplit||original){
   const clip=document.createElement('div');
@@ -2600,6 +2639,12 @@ function renderShots(){
    if(!$('#people').hidden)tab(false,true);
    selectedShot=i;seekTo(frame/d.fps);renderInspector();updatePlayheadUI()
   };
+  clip.tabIndex=0;clip.setAttribute('role','button');
+  clip.setAttribute('aria-label',tr('shotLabel',{n:i+1})+' · '+name.textContent+' · '+durEl.textContent);
+  clip.onkeydown=e=>{
+   if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||e.key!=='Enter'&&e.key!==' ')return;
+   e.preventDefault();e.stopPropagation();clip.onclick()
+  };
   clip.ondblclick=e=>{
    e.stopPropagation();
    const rect=$('#tlTrack').getBoundingClientRect();
@@ -2612,6 +2657,14 @@ function renderShots(){
   if(!i)return;
   const handle=document.createElement('div');handle.className='tl-handle';
   handle.style.left=(frame/d.frames)*100+'%';
+  handle.tabIndex=0;handle.setAttribute('role','slider');handle.setAttribute('aria-label',tr('cutLabel',{n:i+1}));
+  describeHandle(handle,i);
+  handle.onkeydown=e=>{
+   const step={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key];
+   if(!step||e.metaKey||e.ctrlKey||e.altKey)return;
+   e.preventDefault();e.stopPropagation();
+   shift(i,shots[i][0]+step*(e.shiftKey?5:1));scheduleSave()
+  };
   let tip=null;
   handle.onpointerdown=e=>{
    e.stopPropagation();e.preventDefault();
@@ -2718,7 +2771,7 @@ $('#fullSplitBtn').onclick=()=>{
 };
 $('#reset').onclick=()=>{fullSplit=false;
  d.views.forEach((v,i)=>{v.frame=d.layouts?.[i]?.frame??v.frame});
- shots=autoShotsFor(d);selectedShot=0;follow=true;transcript();changeShots()};
+ shots=autoShotsFor(d);selectedShot=0;follow=true;changeShots()};
 $('#removeShotBtn').onclick=()=>removeShot(selectedShot);
 $('#split').onclick=()=>{
  if(fullSplit)return;
@@ -2962,7 +3015,7 @@ function tab(edit,focus=false,people=false){
  exportState();
  $('#framing').hidden=!focus;$('.options').hidden=edit||focus||people;$('#focus').setAttribute('aria-pressed',focus);
  for(let id of ['#filters','#gallery'])$(id).hidden=edit||focus||people;
- $('#lines').hidden=$('#hint').hidden=!edit;
+ $('#lines').hidden=$('#hint').hidden=$('#retranscribe').hidden=!edit;
  $('#looks').setAttribute('aria-pressed',!edit&&!focus&&!people);$('#edit').setAttribute('aria-pressed',edit);
  if(wasPlacing||(singleShot&&focus))redraw(true);else if(d)$('figure').classList.toggle('can-reframe',!!previewReframeTarget());
  highlight();
@@ -2971,7 +3024,7 @@ function tab(edit,focus=false,people=false){
 $('#peopleTab').onclick=()=>tab(false,false,true);
 $('#focus').onclick=()=>tab(false,true);$('#looks').onclick=()=>{gallery();tab(false)};$('#edit').onclick=()=>tab(true);
 function transcript(){
- $('#lines').replaceChildren();
+ $('#lines').replaceChildren();shownLine=-1;
  groups.forEach((g,i)=>{
   let div=document.createElement('div'),b=document.createElement('button'),input=document.createElement('input');
   b.textContent='▶ '+fmt(g.start);b.onclick=()=>{playFrom(g.start+.01)};
@@ -3035,7 +3088,7 @@ function historyCommand(redo){
 document.addEventListener('pointerdown',()=>{if(d&&saveTimer)checkpoint()},true);
 function scheduleSave(){
  if(!d)return;
- dirty=true;exportState();
+ exportState();
  clearTimeout(saveTimer);
  const seq=loadSeq;
  saveTimer=setTimeout(()=>{saveTimer=0;if(seq===loadSeq&&!busy)save()},250);
@@ -3045,20 +3098,22 @@ async function save(record=true){
  clearTimeout(saveTimer);saveTimer=0;
  if(!d)return true;
  if(record)checkpoint();
- dirty=true;exportState();
+ exportState();
  try{
   const ok=await send('save',{id:d.id,key:d.key,edits:edits()});
   return ok!==false
  }catch(e){status(String(e),true);return false}
 }
-window.addEventListener('pagehide',()=>{if(saveTimer&&d)save()});
+// Swift awaits this before quitting.
+async function flushSave(){return saveTimer&&d?save():true}
+window.addEventListener('pagehide',flushSave);
 for(const x of document.querySelectorAll('.options select,.options input[type=color]')){
  x.oninput=()=>{redraw();scheduleSave()};
  x.onchange=()=>{save();updateConfig({styleSize:$('#size').value,stylePos:$('#pos').value,styleColor:$('#color').value})}
 }
 let project;
 async function sources(){
- const r=await send('list');project=r.project;
+ const r=await sendJob('list');project=r.project;
  const select=$('#source');select.replaceChildren();
  for(const x of r.items){
   const option=new Option(x.name+(x.seconds?' · I/O '+x.seconds.toFixed(2)+' s':''),x.uid);
@@ -3134,12 +3189,12 @@ async function load(action="load",uid=null){
   if(!savedOk){lock(false);$('main').inert=!d;$('#timelineDock').inert=!d;return}
  }
  clearTimeout(saveTimer);saveTimer=0;
- statusKey('loading');
+ statusKey('loading');startJob();
  loadSeq++;
  try{
   if(!uid)await sources();
   $('#reveal').hidden=true;previewEnd=null;
-  d=await send(action,{uid:uid||$('#source').value,project});dirty=!!d.pending;defaultNameShown='';$('#filename').value='';$('#auto').checked=config.saveTimeline!==false;$('#videoOut').checked=config.exportVideo!==false;
+  d=await sendJob(action,{uid:uid||$('#source').value,project});defaultNameShown='';$('#filename').value='';$('#auto').checked=config.saveTimeline!==false;$('#videoOut').checked=config.exportVideo!==false;
   $('#intro').hidden=true;$('nav').hidden=false;$('#dockSplitter').hidden=false;$('#timelineDock').hidden=false;
   singleShot=d.saved?.singleShot===true;
   const [center,zoom,y]=d.framing||[];
@@ -3172,14 +3227,33 @@ async function load(action="load",uid=null){
   transcript();renderShots();tab(false,true);redraw()
   checkpoints=[];historyIndex=-1;checkpoint();
   if(d.marked)status('');else statusKey('readyReel')
- }catch(e){d=null;$('#guideBar').hidden=true;$('#reframeBadge').hidden=true;renderGuides();lastScreenSig=null;lastFootageSig=null;activeV.removeAttribute('src');activeV.load();for(const el of [screenCanvas,$('#footage')])el.getContext('2d').clearRect(0,0,el.width,el.height);$('#title').textContent='';$('#intro').hidden=false;$('#dockSplitter').hidden=true;$('#timelineDock').hidden=true;for(let id of ['nav','#people','#filters','#gallery','#lines','#hint','#framing','.options'])$(id).hidden=true;status(String(e),true)}finally{lock(false);$('main').inert=!d;$('#timelineDock').inert=!d}
+ }catch(e){
+  // The previous clip is still loaded when a new one is cancelled.
+  if(wasCancelled(e)&&d){$('#source').value=d.id[1];cancelStatus(e,'loadCancelled');return}
+  d=null;$('#guideBar').hidden=true;$('#reframeBadge').hidden=true;renderGuides();lastScreenSig=null;lastFootageSig=null;activeV.removeAttribute('src');activeV.load();for(const el of [screenCanvas,$('#footage')])el.getContext('2d').clearRect(0,0,el.width,el.height);$('#title').textContent='';$('#intro').hidden=false;$('#dockSplitter').hidden=true;$('#timelineDock').hidden=true;for(let id of ['nav','#people','#filters','#gallery','#lines','#hint','#retranscribe','#framing','.options'])$(id).hidden=true;
+  if(wasCancelled(e))cancelStatus(e,'loadCancelled');else status(String(e),true)
+ }finally{lock(false);$('main').inert=!d;$('#timelineDock').inert=!d}
 }
 $('#reload').onclick=()=>load();$('#marks').onclick=()=>load('marks');
 $('#play').onclick=()=>{
  if(playing){pausePlayer()}
  else{playFrom(playhead>=clipDur()-.05?0:playhead)}
 };
-$('#cancel').onclick=()=>cancelled=true;
+async function retranscribe(){
+ if(!d||busy)return;
+ pausePlayer();lock(true);
+ if(saveTimer&&!await save()){lock(false);return}
+ startJob();statusKey('retranscribing');
+ try{
+  const result=await sendJob('transcribe');
+  d.words=result.words;groups=group(d.words);
+  transcript();renderShots();lastScreenSig=null;redraw(true);
+  if(await save())statusKey('retranscribed')
+ }catch(e){
+  if(wasCancelled(e))cancelStatus(e,'retranscribeCancelled');else status(String(e),true)
+ }finally{lock(false)}
+}
+$('#retranscribe').onclick=retranscribe;
 function exportOptions(name){
  return {filename:name||chosenOutputName(),codec:$('#codec').value,rate:+$('#rate').value,exportDir:config.exportDir}
 }
@@ -3188,37 +3262,42 @@ async function apply(timeline,video){
  const chosenName=chosenOutputName()
  const options=exportOptions(chosenName)
  $('#reveal').hidden=true
- pausePlayer();lock(true);cancelled=false;$('#cancel').hidden=false;
+ pausePlayer();lock(true);startJob();
+ let created=null;
  try{
   const captions=$('#captions').checked;
   if(captions){statusKey('rendering',{style:styles[index][0],pct:0});setProgress(0)}
   else{statusKey('creatingTimeline')}
   if(!await save())return;
+  await send('checkSpace',{timeline,video,captions,codec:options.codec,rate:options.rate});
   const appliedCuts=cuts(!timeline);
   if(captions){
-   await send('begin');
+   await send('begin',{fileOnly:!timeline});
    let frame=document.createElement('canvas');frame.width=d.w;frame.height=Math.floor(d.h/2);
-   let blankPng=null,lastKey=null,lastPng=null;
+   let blankPng=null,lastKey=null,run=null;
+   // One picture often lasts many frames. Send it once with a count.
+   const flush=async()=>{const r=run;run=null;if(r)await send('frame',r)};
    for(let n=0;n<d.frames;n++){
     if(cancelled){await send('cancel').catch(()=>{});statusKey('cancelled');return}
     if(n%5===0){const pct=Math.floor(100*n/d.frames);statusKey('rendering',{style:styles[index][0],pct});setProgress(pct)}
     const t=n/d.fps,key=captionFrameKey(t);
-    let png;
-    if(key==='blank'){
-     if(!blankPng){frame.getContext('2d').clearRect(0,0,frame.width,frame.height);blankPng=frame.toDataURL().split(',')[1]}
-     png=blankPng
-    }else if(key===lastKey&&lastPng){
-     png=lastPng
-    }else{
-     draw(frame,t);png=frame.toDataURL().split(',')[1];lastKey=key;lastPng=png
+    if(run&&key===lastKey&&run.count<120){run.count++;continue}
+    let png=run&&key===lastKey?run.png:null;
+    await flush();
+    if(png===null){
+     if(key==='blank'){
+      if(!blankPng){frame.getContext('2d').clearRect(0,0,frame.width,frame.height);blankPng=frame.toDataURL().split(',')[1]}
+      png=blankPng
+     }else{draw(frame,t);png=frame.toDataURL().split(',')[1]}
     }
-    await send('frame',{png})
+    run={png,count:1};lastKey=key
    }
+   await flush()
   }
   if(cancelled){await send('cancel').catch(()=>{});statusKey('cancelled');return}
-  $('#cancel').hidden=true;setProgress(null);statusKey('creatingTimeline');
+  setProgress(null);statusKey('creatingTimeline');
   if(!timeline)statusKey('exporting')
-  const result=await send(captions?'finish':'create',{fileOnly:timeline?null:options,timelineName:chosenName,edits:edits(),cuts:appliedCuts,style:captions?styles[index][0]:'Framing'});
+  const result=await sendJob(captions?'finish':'create',{fileOnly:timeline?null:options,timelineName:chosenName,edits:edits(),cuts:appliedCuts,style:captions?styles[index][0]:'Framing'});
   if(!timeline){
    defaultNameShown='';$('#filename').value='';
    statusKey('exported',{name:result.name,path:shortPath(result.file)})
@@ -3226,16 +3305,21 @@ async function apply(timeline,video){
    return
   }
   const fc=appliedCuts[0];if(d.marked&&fc)d.pan=(.5-(fc[1]==='split'?fc[2]:fc[1]))*d.w;
-  Object.assign(d,result);dirty=false;updateTitle();await sources();exportState();statusKey('readyInResolve',{name:result.name});
+  created=result.name;
+  Object.assign(d,result);updateTitle();await sources();exportState();statusKey('readyInResolve',{name:result.name});
   if(video){
    statusKey('exporting')
-   const out=await send('export',exportOptions(result.name))
+   const out=await sendJob('export',exportOptions(result.name))
    statusKey('exported',{name:out.name,path:shortPath(out.file)})
    $('#reveal').hidden=false
   }
   defaultNameShown='';$('#filename').value='';
- }catch(e){await send('cancel').catch(()=>{});status(String(e),true)}
- finally{$('#cancel').hidden=true;lock(false)}
+ }catch(e){
+  await send('cancel').catch(()=>{});
+  if(!wasCancelled(e))status(String(e),true);
+  else if(created)cancelStatus(e,'cancelledAfterTimeline',{name:created});
+  else cancelStatus(e,'cancelled')
+ }finally{lock(false)}
 }
 $('#apply').onclick=()=>showDelivery(true);
 function applyLayoutSizes(){

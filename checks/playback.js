@@ -107,6 +107,15 @@
       await report('log','PASS '+phase+' camera change, guest pixels and cut positions');
       return report('pass','');
     }
+    if (phase==='quit') {
+      // Hold the autosave timer so only the quit path can write this edit.
+      const real=window.setTimeout;
+      window.setTimeout=(f,ms)=>real(f,ms===250?60000:ms);
+      groups[0].text='Saved on quit';scheduleSave();
+      check(saveTimer,'no pending edit');
+      await report('quit','');
+      return;
+    }
     if (phase==='crop') {
       checkShot(check,'left');
       return report('pass','');

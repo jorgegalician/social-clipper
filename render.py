@@ -1,5 +1,5 @@
 """Local-only Resolve Quick Export and output verification."""
-import json,re,shutil,subprocess,time,tempfile,os
+import json,re,shutil,subprocess,threading,time,tempfile,os
 from fractions import Fraction
 from pathlib import Path
 from media_tools import media_tool
@@ -163,9 +163,20 @@ def export(b,d):
         result=p.RenderWithQuickExport(preset,info)
         dur=d['frames']/d['fps'] if d.get('frames') and d.get('fps') else 0.0
         deadline=time.monotonic()+max(1800.0,dur*4.0)
-        while isinstance(result,dict) and result.get('JobStatus')=='Rendering' and time.monotonic()<deadline:
-            time.sleep(.5)
-            result=p.GetRenderWithQuickExportStatus()
+        try:
+            while isinstance(result,dict) and result.get('JobStatus')=='Rendering' and time.monotonic()<deadline:
+                percent=result.get('CompletionPercentage')
+                if isinstance(percent,(int,float)):b.progress(percent/100)
+                time.sleep(.5)
+                result=p.GetRenderWithQuickExportStatus()
+        except b.Cancelled:
+            p.StopRendering()
+            for _ in range(10):
+                if not p.IsRenderingInProgress():break
+                time.sleep(.5)
+            # Resolve may still be writing here if it ignored the request.
+            keep_folder=bool(p.IsRenderingInProgress())
+            raise
         if isinstance(result,dict) and result.get('JobStatus') in ('Failed','Cancelled'):
             keep_folder=False
         files=[f for f in folder.iterdir() if f.suffix.lower() in ('.mov','.mp4') and not f.name.startswith('.')]
@@ -234,7 +245,7 @@ def color_filters(path):
     return ('setparams='+':'.join(before)+',' if before else ''), f',{convert},{REC709}'
 
 
-def local_export(meta, cuts, movie, options, tr=lambda s:s):
+def local_export(meta, cuts, movie, options, tr=lambda s:s, progress=lambda fraction:None):
     """Export the current edit without creating or changing any Resolve timeline."""
     codec = options.get('codec')
     rate = options.get('rate', 0)
@@ -256,7 +267,12 @@ def local_export(meta, cuts, movie, options, tr=lambda s:s):
         # demand so a long clip never queues full-resolution frames in memory.
         cmd = ffmpeg + ['-f','rawvideo','-pixel_format','yuv444p10le','-video_size',f'{w}x{h}',
                         '-framerate',cadence,'-i','pipe:0','-ss',str(offset),'-i',source]
-        if movie:
+        if movie and options.get('captionBand'):
+            # Lossless RGB strip covering only the middle half of the frame.
+            cmd += ['-i',str(movie),'-filter_complex',
+                    f'[0:v]{REC709}[bg];[2:v]scale={w}:{h//2}:out_color_matrix=bt709:out_range=tv,format=yuva444p10le,{REC709}[fg];'
+                    f'[bg][fg]overlay=0:{h//4}:format=auto,{REC709}[out]','-map','[out]']
+        elif movie:
             cmd += ['-i',str(movie),'-filter_complex',
                     f'[0:v]{REC709}[bg];[2:v]scale={w}:{h},{REC709}[fg];[bg][fg]overlay=format=auto,{REC709}[out]','-map','[out]']
         else:
@@ -270,7 +286,13 @@ def local_export(meta, cuts, movie, options, tr=lambda s:s):
             if codec == 'hevc':
                 cmd += ['-tag:v','hvc1','-x265-params','log-level=error']
             cmd += ['-b:v',f'{rate}k'] if rate else ['-crf','18']
-        with subprocess.Popen(cmd+[str(target)],stdin=subprocess.PIPE) as encoder:
+        cmd += ['-progress','pipe:1','-nostats',str(target)]
+        with subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as encoder:
+            def report():
+                for line in encoder.stdout:
+                    if line.startswith(b'frame='):progress(int(line[6:])/frames)
+            reader = threading.Thread(target=report,daemon=True)
+            reader.start()
             try:
                 for cut, end in zip(cuts, [c[0] for c in cuts[1:]]+[frames]):
                     start = cut[0]
@@ -281,10 +303,13 @@ def local_export(meta, cuts, movie, options, tr=lambda s:s):
                     subprocess.run(ffmpeg+['-ss',f'{seek:.6f}','-i',source,'-an','-vf',graph,
                                            '-frames:v',str(end-start),'-pix_fmt','yuv444p10le','-f','rawvideo','pipe:1'],
                                    stdout=encoder.stdin,check=True)
+                encoder.stdin.close()
+                encoder.wait()
             except subprocess.CalledProcessError:
                 raise ValueError(tr(MEDIA_ERROR))
             finally:
-                encoder.stdin.close()
+                if encoder.poll() is None:encoder.kill()
+                reader.join()
         if encoder.returncode:
             raise ValueError(tr(MEDIA_ERROR))
         verify(target,meta,codec,tr)

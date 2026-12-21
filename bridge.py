@@ -1,5 +1,5 @@
 """Resolve Studio bridge. Only new duplicate timelines receive tracks."""
-import sys, os, re, json, subprocess, time, hashlib, uuid, traceback, tempfile
+import sys, os, re, json, signal, subprocess, time, hashlib, uuid, traceback, tempfile
 from pathlib import Path
 from media_tools import media_tool
 import framing, math, render
@@ -64,6 +64,18 @@ ES={
     'Return to the Reel and try again.':'Vuelve al Reel e inténtalo de nuevo.',
     'Resolve export did not finish. ':'La exportación de Resolve no terminó. ',
 }
+
+class Cancelled(Exception):
+    """The app asked this process to stop. Cleanup and rollback still run."""
+
+def stop_on_terminate():
+    def stop(*_):
+        signal.signal(signal.SIGTERM,signal.SIG_IGN)  # Let cleanup finish once.
+        raise Cancelled('Cancelled.')
+    signal.signal(signal.SIGTERM,stop)
+
+def progress(fraction):
+    print(json.dumps(dict(progress=round(max(0,min(1,fraction)),3))),flush=True)
 
 def tr(message):
     return ES.get(message,message) if LANG=='es' else message
@@ -408,9 +420,22 @@ def track(new,label):
     require(new.SetTrackName('video',n,label),'Could not name the new track.')
     return n
 
-def validate_edits(d):
+def current(d):
     cur=describe(d['marked'])
     require(all(cur[k]==d[k] for k in ('id','key','record','w','h')),'Your timeline or marks changed. Reload the clip before applying.')
+    return cur
+
+def transcribe_again(d):
+    cache=ROOT/'Drafts'/current(d)['key']
+    video=cache/'preview-v4.mp4'
+    require(video.is_file(),'Your timeline or marks changed. Reload the clip before applying.')
+    words=transcribe(video)
+    require(words,'No spoken words detected.')
+    _atomic_write_text(cache/'words.json',json.dumps(words))
+    return dict(words=words)
+
+def validate_edits(d):
+    cur=current(d)
     shots=d.get('cuts',[])
     require(isinstance(shots,list) and all(valid_cut(s) for s in shots),'Review your framing cuts.')
     bounds=[s[0] for s in shots]+[cur['frames']]
@@ -423,7 +448,7 @@ def validate_edits(d):
 def file_only(d):
     cur,shots,bounds,sw,sh,movie=validate_edits(d)
     require(shots,'Review your framing cuts.')
-    return render.local_export(cur,shots,movie,d,tr)
+    return render.local_export(cur,shots,movie,d,tr,progress)
 
 def unique_timeline_name(raw):
     base=re.sub(r'[\r\n\t]+',' ',str(raw or '')).strip()[:80].strip() or render.default_name()
@@ -518,6 +543,7 @@ def apply(d):
         raise
 
 if __name__=='__main__':
+    stop_on_terminate()
     try:
         action=sys.argv[1]
         args=json.load(sys.stdin) if not sys.stdin.isatty() else {}
@@ -527,12 +553,15 @@ if __name__=='__main__':
         elif action=='export':result=render.export(sys.modules[__name__],args)
         elif action=='apply':result=apply(args)
         elif action=='fileOnly':result=file_only(args)
+        elif action=='transcribe':result=transcribe_again(args)
         else:
             select(args)
             result=load(True if action=='marks' else None)
+        signal.signal(signal.SIGTERM,signal.SIG_IGN)  # Too late to cancel.
         print(json.dumps(result))
     except Exception as e:
         traceback.print_exc()
         err_out=dict(error=str(e))
         if getattr(e,'keep_movie',False): err_out['keepMovie']=True
+        if isinstance(e,Cancelled): err_out['cancelled']=True
         print(json.dumps(err_out))
