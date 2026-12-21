@@ -140,7 +140,8 @@ vm.runInNewContext(runnable + `
   effectiveModeAt,
   cuts,
   captionFrameKey,
-  playFrom, pausePlayer, tick,
+  playFrom, pausePlayer, tick, renderShots,
+  playbackState: () => ({ playing, playhead, selectedShot }),
   scheduleSave,
   load,
   lock,
@@ -659,5 +660,45 @@ video.videoHeight = 1920;
 assert.equal(api.splitBaseZoom(), 1);
 delete video.videoWidth;
 delete video.videoHeight;
+
+// Test P: clicking a shot in the timeline seeks without pausing when playing, and stays paused when paused
+const shotClickClip = {
+  ...metaWithCov,
+  fps: 30,
+  frames: 180,
+  centers: [0.30, 0.70],
+  faceY: [0.28, 0.28],
+  layouts: [{ frame: 0, centers: [0.30, 0.70], faceY: [0.28, 0.28] }],
+  shots: [[0, 0], [60, 1], [120, 2]],
+  splitShots: [[0, 0], [60, 1], [120, 2]],
+  coverage: [],
+};
+shotClickClip.views = api.restoreLayouts(shotClickClip);
+api.initPeople(shotClickClip);
+api.setState({ d: shotClickClip, shots: shotClickClip.shots, follow: true, fullSplit: false });
+video.play = async () => { video.paused = false; };
+video.pause = () => { video.paused = true; };
+video.paused = true;
+video.currentTime = 0;
+api.renderShots();
+const tlClips = documentStub.querySelector('#tlShots').children.filter(el => el.className.startsWith('tl-clip'));
+assert.equal(tlClips.length, 3);
+// Paused: clicking shot 1 seeks to 2s and stays paused
+tlClips[1].onclick();
+assert.equal(api.playbackState().playing, false, 'Clicking shot while paused must stay paused');
+assert.equal(api.playbackState().selectedShot, 1);
+assert.equal(api.playbackState().playhead, 2);
+// Playing: clicking shot 2 seeks to 4s and keeps playing
+await api.playFrom(0.5);
+assert.equal(api.playbackState().playing, true);
+tlClips[2].onclick();
+assert.equal(api.playbackState().playing, true, 'Clicking shot while playing must not pause');
+assert.equal(api.playbackState().selectedShot, 2);
+assert.equal(api.playbackState().playhead, 4);
+await new Promise(r => setTimeout(r, 80));
+assert.equal(api.playbackState().playing, true, 'Playback must remain active after live seek settles');
+assert.equal(video.paused, false, 'Video element must remain playing after clicking shot');
+assert.equal(video.currentTime, 4, 'Video element must seek to clicked shot start');
+api.pausePlayer();
 
 console.log('studio.html JS logic tests OK');

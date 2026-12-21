@@ -2574,7 +2574,7 @@ function renderShots(){
   clip.append(name,durEl);
   clip.onclick=()=>{
    if(!$('#people').hidden)tab(false,true);
-   pausePlayer(frame/d.fps);selectedShot=i;renderInspector();updatePlayheadUI()
+   selectedShot=i;seekTo(frame/d.fps);renderInspector();updatePlayheadUI()
   };
   clip.ondblclick=e=>{
    e.stopPropagation();

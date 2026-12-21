@@ -197,6 +197,9 @@ async function verifyEditor(check, wait, report) {
   key(' ');
   await wait(500);
   check(playing && playhead>2,'space start');
+  document.querySelectorAll('#tlShots .tl-clip')[0].click();
+  for(let i=0;i<50 && (!playing || activeV.paused || activeV.seeking || playhead>=1 || playhead<.05);i++) await wait(20);
+  check(playing && !activeV.paused && selectedShot===0 && playhead>=.05 && playhead<1,'click shot while playing must keep playing');
   key(' ');
   check(!playing && activeV.paused,'space pause');
   await report('log','PASS framing, zoom, shot controls, cut boundary and keyboard');
