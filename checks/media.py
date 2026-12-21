@@ -55,7 +55,7 @@ def verify_overlay(root):
             continue
         require(len(visible)>100 and min(visible)//180>100 and max(visible)//180<170, 'Caption misplaced')
         center = (min(i%180 for i in visible)+max(i%180 for i in visible))/2
-        require(abs(center-180*.5)<4, 'Export did not center Upper captions inside the Reels upper safe zone')
+        require(abs(center-180*.5)<4, 'Export did not center captions horizontally')
         green = [i%180 for i in visible if frame[i*4+1]>170 and frame[i*4]<90]
         require(len(green)>30 and (sum(green)/len(green)<90)==(t<1), 'Wrong exported word highlight')
     print('PASS Resolve payload, encoded alpha, position, timed highlight and gap')

@@ -134,7 +134,7 @@ vm.runInNewContext(runnable + `
   tlZoomState: () => ({ tlZoom, lastRulerStep }),
   sanitizeShots,
   applyCoverage,
-  autoShotsFor, restoredShots, restoreFit, safeZone, restoreLayouts, initPeople, splitLabel, modeLabel, edits,
+  autoShotsFor, restoredShots, restoreFit, safeZone, draw, restoreLayouts, initPeople, splitLabel, modeLabel, edits,
   seatZoom, seatCropY, setSeatZoom, setSeatPosition, resetSeatFraming, isSeatReframed, clampedSeatBox,
   splitBaseZoom, splitPanelBounds, splitPanelState, setSplitPanel, resetSplitPanel,
   effectiveModeAt,
@@ -255,8 +255,8 @@ assert.equal(documentStub.querySelector('#clock').textContent, '0:00 / 0:05', 'L
 assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer spinner should hide after load finishes');
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Workspace loading overlay should hide after load finishes');
 
-for (const [saved,fit,platform] of [[undefined,true,'reels'],[{v:3},true,'reels'],
-  [{fitCaptions:false,platform:'tiktok'},true,'tiktok'],[{fitCaptions:true,platform:'unknown'},true,'reels']]) {
+for (const [saved,fit,platform] of [[undefined,false,'reels'],[{v:3},false,'reels'],
+  [{fitCaptions:false,platform:'tiktok'},false,'tiktok'],[{fitCaptions:true,platform:'unknown'},false,'reels']]) {
   api.restoreFit(saved);
   assert.equal(api.edits().fitCaptions,fit);
   assert.equal(api.edits().platform,platform);
@@ -270,6 +270,41 @@ for (const [platform,expected] of [
 ]) {
   api.restoreFit({fitCaptions:true,platform});
   assert.deepEqual(plain(api.safeZone()), expected, 'Calibrated safe zone for ' + platform);
+}
+
+// Captions stay horizontally centered across all positions and social guide platforms.
+api.setState({ groups: [{ start: 0, end: 2, text: 'Hello world', at: [0, 1] }] });
+documentStub.querySelector('#size').value = '.081';
+documentStub.querySelector('#color').value = '#ffde73';
+for (const platform of ['reels', 'tiktok', 'shorts']) {
+  api.restoreFit({ fitCaptions: true, platform });
+  for (const pos of ['.42', '.54', '.65']) {
+    documentStub.querySelector('#pos').value = pos;
+    const drawn = [];
+    const probeCanvas = {
+      width: 1080,
+      height: 960,
+      getContext() {
+        let tx = 0, ty = 0;
+        const stack = [];
+        return {
+          clearRect() {},
+          save() { stack.push([tx, ty]); },
+          restore() { [tx, ty] = stack.pop(); },
+          translate(x, y) { tx += x; ty += y; },
+          scale() {}, rotate() {}, rect() {}, clip() {}, strokeRect() {},
+          strokeText() {}, beginPath() {}, roundRect() {}, fill() {},
+          measureText(s) { return { width: s.length * 40 }; },
+          fillText(text, x, y) { drawn.push({ text, x: tx + x, y: ty + y, w: text.length * 40 }); },
+        };
+      },
+    };
+    api.draw(probeCanvas, 0.5, 0, false);
+    assert.equal(drawn.length, 2, 'Expected two rendered words');
+    const minX = Math.min(...drawn.map(item => item.x - item.w / 2));
+    const maxX = Math.max(...drawn.map(item => item.x + item.w / 2));
+    assert.ok(Math.abs((minX + maxX) / 2 - 540) < 0.01, `Caption not centered for ${platform} @ ${pos}: ${(minX + maxX) / 2}`);
+  }
 }
 
 // Test K: lock() and setProgress() toggle spinners, overlay, and progress bar

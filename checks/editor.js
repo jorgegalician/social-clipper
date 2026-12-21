@@ -240,7 +240,7 @@ function verifyStyles(check) {
   const ctx=screenCanvas.getContext('2d'), w=screenCanvas.width, h=screenCanvas.height;
   function pixels(){
     const data=ctx.getImageData(0,0,w,h).data;
-    const z=safeZone(), mid=($('#pos').value==='.42'?.5:(z.left+z.right)/2)*w;
+    const mid=w/2;
     let count=0,green=0,left=0,right=0,sum=0,hash=0,minX=w,maxX=0,maxY=0;
     for(let i=0;i<data.length;i+=4){
       if(data[i+3]<30)continue;
@@ -255,22 +255,23 @@ function verifyStyles(check) {
   }
   function at(t){ playhead=t; redraw(); return pixels(); }
   check(styles.length>=32 && $('#gallery').children.length===styles.length,'style gallery');
-  check((!$('#fitCaptions') && $('#platform').hidden && $('#platform').value==='reels') && $('#guides').hidden,'safe zone defaults');
+  check((!$('#fitCaptions') && !edits().fitCaptions && $('#platform').hidden && $('#platform').value==='reels') && $('#guides').hidden,'safe zone defaults');
   $('#filters').children[3].click();
   check(galleryItems.length===1 && galleryItems[0].index===4,'single word tag');
   $('#filters').children[0].click();
   const original=groups[0].text;
   groups[0].text='Make every moment count';
-  const fitted=at(.4);
+  const centered=at(.4);
+  check(centered.count>500 && centered.minX>=0 && centered.maxX<w && Math.abs((centered.minX+centered.maxX)/2-w/2)<w*.04,'lower centered '+JSON.stringify(centered));
   $('#showGuides').click();
-  check(!$('#guides').hidden && $('#guides svg').getBoundingClientRect().width>0 && pixels().hash===fitted.hash,'preview guides');
+  check(!$('#guides').hidden && $('#guides svg').getBoundingClientRect().width>0 && pixels().hash===centered.hash,'preview guides');
   check(!$('.chrome')&&!$('#platform').hidden,'safe area only');
   $('#showUI').click();
-  for(const [platform,left,right,bottom] of [['reels',.05,.84,.84],['shorts',.04,.87,.85],['tiktok',.05,.83,.82]]){
+  for(const platform of ['reels','shorts','tiktok']){
     field('#platform',platform);
     check($('#guides .chrome text')?.textContent===platforms[platform].title,'platform icons '+platform);
-    const a=pixels(),capBottom=Math.min(1,(bottom-.25)*2);
-    check(a.count>500 && a.minX>=w*left && a.maxX<w*right && a.maxY<h*capBottom && a.maxY>h*(capBottom-.18),'fit '+platform+' '+JSON.stringify(a));
+    const a=pixels();
+    check(a.hash===centered.hash && Math.abs((a.minX+a.maxX)/2-w/2)<w*.04,'platform '+platform+' must not shift captions '+JSON.stringify(a));
   }
   $('#showGuides').click();
   check(!$('#platform').hidden && $('#guides .safeArea').getAttribute('visibility')==='hidden' && $('#guides .chrome'),'interface only');
@@ -278,17 +279,21 @@ function verifyStyles(check) {
   check($('#platform').hidden && $('#guides').hidden,'hidden platform selector');
   field('#platform','reels');
   $('#showGuides').click();
+  field('#pos','.54');
+  const middle=pixels();
+  check(middle.count>500 && Math.abs((middle.minX+middle.maxX)/2-w/2)<w*.04 && middle.y<centered.y,'middle centered '+JSON.stringify(middle));
   field('#pos','.42');
   const upper=pixels();
-  check(upper.count>500 && upper.minX>=w*.05 && upper.maxX<=w*.95 && Math.abs((upper.minX+upper.maxX)/2-w/2)<w*.04 && upper.maxY<h*(.49-.25)*2,'upper centered above right icons '+JSON.stringify(upper));
+  check(upper.count>500 && Math.abs((upper.minX+upper.maxX)/2-w/2)<w*.04 && upper.y<middle.y,'upper centered '+JSON.stringify(upper));
   field('#pos','.65');
   $('#showGuides').click();
-  check($('#guides').hidden && pixels().hash===fitted.hash,'hiding guides moved captions');
+  check($('#guides').hidden && pixels().hash===centered.hash,'hiding guides moved captions');
   for(const [i,[name]] of styles.entries()){
     for(const t of [.03,.4,1.52]){
       draw(screenCanvas,t,i);
       const a=pixels();
-      check(a.count && a.minX>=w*.05 && a.maxX<w*.83 && a.maxY<h,name+' safe bounds '+JSON.stringify(a));
+      check(a.count && a.minX>=0 && a.maxX<w && a.maxY<h,name+' frame bounds '+JSON.stringify(a));
+      if(t===1.52)check(Math.abs((a.minX+a.maxX)/2-w/2)<w*.06,name+' centered '+JSON.stringify(a));
     }
   }
   groups[0].text=original;
@@ -333,7 +338,7 @@ function verifyStyles(check) {
 }
 
 async function verifyRestored(check, wait, report) {
-  check(edits().fitCaptions && $('#platform').value==='reels','draft caption fit');
+  check(!edits().fitCaptions && $('#platform').value==='reels','draft safe-area fit stays off');
   $('#showGuides').click(); // Export with the guide visible. Blank frames must stay transparent.
   check(d.people[1].name==='Guest' && !d.people[2].active && !d.people[3].active,'restored people');
   check(d.pending && groups[0].text==='Green sky.' && $('#lines input').value==='Green sky.','draft transcript');

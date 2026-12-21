@@ -498,7 +498,7 @@ const STRINGS={
   tabStyles:'Styles',tabTranscript:'Transcript',tabFraming:'Edit',tabExport:'Export',
   filterAll:'All styles',filterEnergetic:'Energetic',filterEditorial:'Editorial',
   size:'Size',sizeSmall:'Small',sizeMedium:'Medium',sizeLarge:'Large',
-  safeZone:'Caption safe zone',guides:'Show guides',fitCaptions:'Fit captions',guideTip:'Approximate platform controls · Preview only',fitTip:'Fit captions to the selected area in preview and export',
+  safeZone:'Caption safe zone',guides:'Show guides',guideTip:'Approximate platform controls · Preview only',
   position:'Position',posUpper:'Upper',posMiddle:'Middle',posLower:'Lower',accent:'Accent',
   captions:'Captions',reveal:'Show in Finder',cancel:'Cancel',
   applyCopy:'Apply to copy',createReel:'Save new timeline',plusExport:' + export',
@@ -572,7 +572,7 @@ const STRINGS={
   tabStyles:'Estilos',tabTranscript:'Transcripción',tabFraming:'Montaje',tabExport:'Exportar',
   filterAll:'Todos',filterEnergetic:'Dinámicos',filterEditorial:'Editoriales',
   size:'Tamaño',sizeSmall:'Pequeño',sizeMedium:'Mediano',sizeLarge:'Grande',
-  safeZone:'Zona segura de subtítulos',guides:'Mostrar guías',fitCaptions:'Ajustar subtítulos',guideTip:'Controles aproximados · Solo en la vista previa',fitTip:'Ajustar subtítulos a la zona seleccionada en la vista previa y la exportación',
+  safeZone:'Zona segura de subtítulos',guides:'Mostrar guías',guideTip:'Controles aproximados · Solo en la vista previa',
   position:'Posición',posUpper:'Arriba',posMiddle:'Centro',posLower:'Abajo',accent:'Color',
   captions:'Subtítulos',reveal:'Mostrar en Finder',cancel:'Cancelar',
   applyCopy:'Aplicar en copia',createReel:'Guardar nueva línea de tiempo',plusExport:' + exportar',
@@ -911,11 +911,10 @@ function renderGuides(){
 $('#showGuides').onchange=renderGuides;
 $('#showUI').onchange=renderGuides;
 $('#platform').onchange=()=>{
- renderGuides();lastScreenSig=null;redraw();save()
+ renderGuides();save()
 };
 function restoreFit(saved){
  $('#platform').value=Object.hasOwn(platforms,saved?.platform)?saved.platform:'reels';
-
  renderGuides()
 }
 function draw(canvas,t,i=index,thumb=false){
@@ -928,14 +927,10 @@ function draw(canvas,t,i=index,thumb=false){
  let active=Math.max(0,starts.findLastIndex(x=>x<=t)),age=Math.max(0,t-starts[active]),p=wordProgress(age,i);
  if([4,6,10,12,16,20,22].includes(i)||['Pow','Arcade','Flipboard'].includes(name))words=words.map(x=>x.toUpperCase());
  if(i===4){words=[words[active]];active=0}
- let fs=W*(thumb?.126:+$('#size').value)*(i===4?1.55:i===7?1.16:i===19?1.27:1),limit=W*(thumb?.92:.87);
+ let fs=W*(thumb?.126:+$('#size').value)*(i===4?1.55:i===7?1.16:i===19?1.27:1),limit=W*.92;
  function setFont(){c.font=weight+' '+fs+'px "'+font+'",sans-serif';c.textAlign='center';c.textBaseline='middle'}
  setFont();
- const zone=!thumb?safeZone():null;
  const position=$('#pos').value;
- const upper=!!zone&&position==='.42';
- const zLeft=zone?zone.left:0;
- const zRight=zone?(upper?1-zone.left:zone.right):1;
  const measured=new Map();
  function width(text){
   if(!measured.has(text))measured.set(text,c.measureText(text).width);
@@ -948,27 +943,22 @@ function draw(canvas,t,i=index,thumb=false){
  const zoom=[10,22].includes(i)?1.2:[0,4,12,18,21].includes(i)?1.1:1;
  const pad=kinetic?.47:i===12?.58:[10,22].includes(i)?.36:.25;
  const extent=a=>length(a)+(zoom-1)*Math.max(...a.map(width))+2*pad*fs;
- if(zone)limit=W*(zRight-zLeft-.02);
  let split=words.length;
- if(!thumb&&(zone?extent(words):width(words.join(' ')))>limit&&words.length>1){
+ if(!thumb&&extent(words)>limit&&words.length>1){
   let best=Infinity;
   for(let k=1;k<words.length;k++){
-   let cost=zone?Math.max(extent(words.slice(0,k)),extent(words.slice(k))):Math.max(width(words.slice(0,k).join(' ')),width(words.slice(k).join(' ')));
+   let cost=Math.max(extent(words.slice(0,k)),extent(words.slice(k)));
    if(cost<best){best=cost;split=k}
   }
  }
  let lines=[words.slice(0,split),words.slice(split)].filter(a=>a.length);
- let center=W/2,mid=thumb?H/2:(+position-.25)*H*2;
- if(zone){
-  // The caption movie occupies the central 50% of the full frame.
-  const top=Math.max(0,(zone.top-.25)*2*H)+.02*H;
-  const bottom=Math.min(H,((upper?zone.rightTop:zone.bottom)-.25)*2*H)-.02*H;
-  const half=(lines.length-1)*.63+(i===12?1.22:[10,14,22].includes(i)?1.17:.96);
-  fs*=Math.min(1,limit/Math.max(...lines.map(extent)),(bottom-top)/(2*half*fs));
-  center=W*(zLeft+zRight)/2;
-  const low=bottom-half*fs,high=top+half*fs;
-  mid=position==='.65'?low:(high+low)/2;
- }else fs*=Math.min(1,limit/Math.max(...lines.map(kinetic?extent:length)));
+ const center=W/2;
+ let mid=thumb?H/2:(+position-.25)*H*2;
+ fs*=Math.min(1,limit/Math.max(...lines.map(thumb?(kinetic?extent:length):extent)));
+ if(!thumb){
+  const half=((lines.length-1)*.63+(i===12?1.22:[10,14,22].includes(i)?1.17:.96))*fs;
+  mid=Math.max(half,Math.min(H-half,mid));
+ }
  measured.clear();setFont();
  let y=mid-(lines.length-1)*fs*.63,k=0;
  function box(x,y,w,h,r,color){c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
@@ -2958,7 +2948,7 @@ function transcript(){
   div.append(b,input);$('#lines').append(div)
  })
 }
-function edits(){return {v:5,platform:$('#platform').value,fitCaptions:true,people:d.people,layouts:d.views,groups,index,shots,follow,fullSplit,singleShot,singleCrop:singleMode(),captions:$('#captions').checked,size:$('#size').value,pos:$('#pos').value,color:$('#color').value}}
+function edits(){return {v:5,platform:$('#platform').value,fitCaptions:false,people:d.people,layouts:d.views,groups,index,shots,follow,fullSplit,singleShot,singleCrop:singleMode(),captions:$('#captions').checked,size:$('#size').value,pos:$('#pos').value,color:$('#color').value}}
 function scheduleSave(){
  if(!d)return;
  dirty=true;exportState();
