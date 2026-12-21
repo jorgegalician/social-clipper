@@ -6,6 +6,7 @@
     for (let i=0; i<100 && (busy || !d || activeV.readyState<2); i++) await wait(50);
     check(d && !busy && activeV.readyState>=2, 'load: '+$('#status').textContent);
     check(playhead===0 && activeV.currentTime===0, 'not at 0:00');
+    const audioLatency = Number(await report('latency','')) || 0;
     const phase = await report('phase','');
     if (phase==='cadence' || phase==='early' || phase==='flash') {
       if (phase==='early') shots[1][0]=36;
@@ -35,8 +36,8 @@
       }
       activeV.requestVideoFrameCallback(warmup);
       $('#play').click();
-      for (let i=0; i<100 && !ready; i++) await wait(10);
-      check(ready && activeV.currentTime<.6,'cadence startup');
+      for (let i=0; i<100 + Math.ceil(audioLatency/10) && !ready; i++) await wait(10);
+      check(ready && activeV.currentTime < .6 + audioLatency/1000,'cadence startup');
       let last=ctx.getImageData(200,300,100,1).data, changed=0, longest=0;
       const start=performance.now();
       let previous=start;
@@ -114,7 +115,7 @@
       presented = -1;
       if (action) action();
       if (tone!==null) {
-        const deadline = command + (name==='seek' ? 700 : 500);
+        const deadline = command + (name==='seek' ? 700 : 500) + audioLatency;
         while (presented<=from && performance.now()<deadline) await wait(5);
         check(presented>from && performance.now()<deadline,name+': slow start');
       }
@@ -130,7 +131,7 @@
         +' tone blocks (500/1000 Hz)='+levels[0]+'/'+levels[1]+' clicks='+levels[2]+' dropouts='+levels[3]+' distorted='+levels[4]);
       const expected = tone===null ? from : from+elapsed;
       const failures=[];
-      if(!(Math.abs(t-expected)<0.35))failures.push(name+': wrong playhead');
+      if(!(t > expected - 0.35 && t < expected + 0.35 + (tone===null ? 0 : audioLatency/1000)))failures.push(name+': wrong playhead');
       if (tone===null) {
         check(!failures.length,failures.join(', '));
         check(!playing && activeV.paused && Math.max(levels[0],levels[1])<5, name+': still playing');
@@ -147,7 +148,7 @@
 
     await measure('start',0,0,toggle);
     toggle();
-    await wait(250);
+    await wait(250 + audioLatency);
     await measure('pause',null,playhead);
     await measure('resume',0,playhead,toggle);
     // Synthetic pointer events cannot acquire native capture. Keep all scrub handlers intact.
@@ -160,18 +161,32 @@
     drag('pointerdown', 1);
     for (let i=0; i<=20; i++) drag('pointermove', 1+i/8);
     await measure('seek',1,3.5,()=>drag('pointerup', 3.5));
+    // Click-seek on the ruler while playing must stay in the live session without popping.
+    await report('meter','');
+    const clickCmd = performance.now();
+    presented = -1;
+    drag('pointerdown', 1.2);
+    drag('pointerup', 1.2);
+    const clickDeadline = clickCmd + 500 + audioLatency;
+    while (!(presented>1.2 && presented<2.5) && performance.now()<clickDeadline) await wait(5);
+    check(presented>1.2 && presented<2.5 && performance.now()<clickDeadline,'rulerClick: slow start');
+    const clickStartup = performance.now() - clickCmd;
+    const transition = await report('meter','');
+    await report('log','rulerClick transition startup='+Math.round(clickStartup)+' ms clicks='+transition[2]);
+    check(transition[2]===0,'rulerClick: audio pops/clicks during click-seek ('+transition[2]+')');
+    await measure('rulerClick',0,playhead);
     seekTo(5.5);
     for (let i=0; i<80 && playhead>1; i++) await wait(20);
     check(playhead<0.5 && playing, 'loop did not return to start');
-    await wait(200);
+    await wait(200 + audioLatency);
     await measure('loop',0,playhead);
     toggle();
     seekTo(0.5);
-    await wait(150);
+    await wait(150 + audioLatency);
     await measure('mediaKey',0,.5,()=>activeV.play());
     activeV.pause();
     await wait(100);
-    check(!playing && $('#play').textContent==='▶', 'mediaKey pause did not sync');
+    check(!playing && $('#play').dataset.icon==='play', 'mediaKey pause did not sync');
     if (phase==='edit') await verifyEditor(check, wait, report);
     await report('pass','');
   } catch (e) { await report('fail',String(e)+" "+e.stack); }

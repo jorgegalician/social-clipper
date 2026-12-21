@@ -44,22 +44,32 @@ async function verifyEditor(check, wait, report) {
   await jump(.5,'left');
   await jump(2.5,'right');
   await jump(4.5,'split');
-  $('#follow').click();
-  checkShot(check,'left');
-  $('#follow').click();
+  check(!$('#refresh'),'removed redundant refresh button');
+  check(getComputedStyle($('#source')).webkitAppearance==='none'||getComputedStyle($('#source')).appearance==='none','styled dropdowns');
+  check(follow && !$('#follow'),'automatic speaker tracking');
   await jump(1,'left');
   for(const [side,mode] of ['left','right','split'].entries()){
     $('.mode-pills .m-'+side).click();
     checkShot(check,mode);
   }
-  $('.add-speaker').click();
-  field('#shotInspector input[type=range]','700');
-  await jump(.5,'right');
-  check(shots[0][1]===3 && cuts()[0][1]===.7,'added third speaker crop');
-  $('.add-speaker').click();
-  field('#shotInspector input[type=range]','300');
-  await jump(.5,'left');
-  check(shots[0][1]===4 && cuts()[0][1]===.3,'added fourth speaker crop');
+  $('.add-shot').click();
+  $('.pairChoice').click();
+  check(d.people.length===2 && shots.length===3 && cuts()[0][2]===.7 && cuts()[0][3]===.3,'reversed shot preset');
+  check(!$('.add-shot') && document.querySelectorAll('.mode-pills .m-2').length===2,'pair choices exhausted');
+  $('.swapPair').click();
+  checkShot(check,'split');
+  for(const [x,mode] of [[.7,'right'],[.3,'left']]){
+    $('#peopleTab').click();
+    $('#newPerson').click();
+    const rect=$('#wide').getBoundingClientRect();
+    $('#wide').dispatchEvent(new MouseEvent('click',{clientX:rect.left+x*rect.width,clientY:rect.top+.3*rect.height}));
+    $('#focus').click();
+    const extra=document.querySelectorAll('.mode-pills .extra');
+    extra[extra.length-1].click();
+    field('#shotInspector input[type=range]',String(x*1000));
+    await jump(.5,mode);
+    check(shots[0][1]===d.people.length && cuts()[0][1]===x,'added person crop');
+  }
   $('#reset').click();
   check(layoutAt(0).centers.length===4,'reset discarded people');
   $('#peopleTab').click();
@@ -91,14 +101,36 @@ async function verifyEditor(check, wait, report) {
   await jump(1,'left');
   $('#fullSplitBtn').click();
   check($('#split').disabled && cuts().length===1 && cuts()[0][1]==='split','full split');
-  field('#splitZoom','0.55');
-  const wide=checkShot(check,'split');
-  check($('#splitZoomVal').textContent==='100%','widest split zoom label');
-  field('#splitZoom','0.68');
-  checkShot(check,'split');
-  field('#splitZoom','0.99');
-  const close=checkShot(check,'split');
-  check(close.every((w,i)=>w>wide[i]*1.45),'split zoom '+wide+' -> '+close);
+  const baseSplit=checkShot(check,'split');
+  check(!$('#splitZoom') && cuts()[0][4]===.6328125,'automatic split panel geometry');
+  // Adjust top split panel directly on the wide video crop box (corner resize + drag)
+  // without changing individual speaker framing.
+  const splitWide=$('.split-reframe .split-wide');
+  const splitRect=splitWide.getBoundingClientRect();
+  check(splitRect.width>100 && $('.split-crop-box') && $('.split-other-box'),'interactive split crop box');
+  const nw=$('.split-crop-box .cropHandle.nw');
+  nw.setPointerCapture=()=>{};
+  const nwRect=nw.getBoundingClientRect();
+  nw.dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,clientX:nwRect.left+nwRect.width/2,clientY:nwRect.top+nwRect.height/2}));
+  nw.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,clientX:nwRect.left+splitRect.width*.15,clientY:nwRect.top+splitRect.height*.24}));
+  nw.dispatchEvent(new PointerEvent('pointerup',{pointerId:1,clientX:nwRect.left+splitRect.width*.15,clientY:nwRect.top+splitRect.height*.24}));
+  const zoomedSplit=checkShot(check,'split');
+  check(zoomedSplit[0]>baseSplit[0]*1.3 && Math.abs(zoomedSplit[1]-baseSplit[1])<=3,'independent top split zoom '+baseSplit+' -> '+zoomedSplit);
+  check(cuts()[0].length===8 && cuts()[0][4]>cuts()[0][7]*1.3,'per-panel split zoom cut '+JSON.stringify(cuts()[0]));
+  const beforePan=cuts()[0][2];
+  const cropBox=$('.split-crop-box');
+  cropBox.setPointerCapture=()=>{};
+  const boxRect=cropBox.getBoundingClientRect();
+  cropBox.dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,clientX:boxRect.left+boxRect.width/2,clientY:boxRect.top+boxRect.height/2}));
+  cropBox.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,clientX:boxRect.left+boxRect.width/2-splitRect.width*.04,clientY:boxRect.top+boxRect.height/2+splitRect.height*.06}));
+  cropBox.dispatchEvent(new PointerEvent('pointerup',{pointerId:1,clientX:boxRect.left+boxRect.width/2-splitRect.width*.04,clientY:boxRect.top+boxRect.height/2+splitRect.height*.06}));
+  check(cuts()[0][2]<beforePan-.02,'drag split crop box pans horizontally');
+  check(seatZoom(layoutAt(0),0)===1,'split reframe must not alter single-shot zoom');
+  $('.split-other-box').click();
+  check(document.querySelectorAll('.split-panel-tabs button')[1].getAttribute('aria-pressed')==='true','switch split panel by clicking other box');
+  document.querySelectorAll('.split-panel-tabs button')[0].click();
+  $('.splitResetFraming').click();
+  check(cuts()[0].length===7 && cuts()[0][4]===.6328125,'reset split panel framing '+JSON.stringify(cuts()[0]));
   $('#fullSplitBtn').click();
   checkShot(check,'left');
   const previousCuts=JSON.stringify(cuts());
@@ -122,8 +154,10 @@ async function verifyEditor(check, wait, report) {
   check(JSON.stringify(cuts())===previousCuts && !$('#peopleTab').hidden,'restore multiple shots');
   await jump(1,'left');
   const width=$('#tlTrack').offsetWidth;
-  for(const zoom of [2,4,1]){
-    $('[data-zoom="'+zoom+'"]').click();
+  for(const zoom of [2,4,2,1]){
+    if(zoom===4)key('+');
+    else if(zoom===1)key('-');
+    else $(tlZoom<zoom?'#more':'#less').click();
     check(Math.abs($('#tlTrack').offsetWidth-width*zoom)<4,'timeline zoom '+zoom);
   }
   key('x');
@@ -158,6 +192,7 @@ async function verifyEditor(check, wait, report) {
   await report('log','PASS framing, zoom, shot controls, cut boundary and keyboard');
 
   $('#looks').click();
+  check(!$('.options').hidden,'caption options visible on Styles tab');
   await jump(.4,'left');
   verifyStyles(check);
   if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -175,7 +210,7 @@ async function verifyEditor(check, wait, report) {
   }
   await report('log','PASS '+styles.length+' caption styles, motion, position, size, color and visibility');
   $('#edit').click();
-  check(galleryRafId===0,'gallery thumbnails pause when hidden');
+  check(galleryRafId===0 && $('.options').hidden,'gallery thumbnails and style options hidden on Transcript tab');
   const input=$('#lines input');
   input.focus();
   key('x'); key(' ');
@@ -192,6 +227,7 @@ function verifyStyles(check) {
   const ctx=screenCanvas.getContext('2d'), w=screenCanvas.width, h=screenCanvas.height;
   function pixels(){
     const data=ctx.getImageData(0,0,w,h).data;
+    const z=safeZone(), mid=($('#pos').value==='.42'?.5:(z.left+z.right)/2)*w;
     let count=0,green=0,left=0,right=0,sum=0,hash=0,minX=w,maxX=0,maxY=0;
     for(let i=0;i<data.length;i+=4){
       if(data[i+3]<30)continue;
@@ -199,25 +235,36 @@ function verifyStyles(check) {
       count++; sum+=y;minX=Math.min(minX,x);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
       hash=(Math.imul(hash,31)+i+data[i]+data[i+1]*7+data[i+2]*11+data[i+3])|0;
       if(data[i+1]>180 && data[i]<60 && data[i+2]<60){
-        green++; if(x<w/2)left++;else right++;
+        green++; if(x<mid)left++;else right++;
       }
     }
     return {count,green,left,right,y:sum/count,hash,minX,maxX,maxY};
   }
   function at(t){ playhead=t; redraw(); return pixels(); }
   check(styles.length>=32 && $('#gallery').children.length===styles.length,'style gallery');
-  check($('#fitCaptions').checked && $('#platform').value==='all' && $('#guides').hidden,'safe zone defaults');
+  check((!$('#fitCaptions') && $('#platform').hidden && $('#platform').value==='reels') && $('#guides').hidden,'safe zone defaults');
+  $('#filters').children[3].click();
+  check(galleryItems.length===1 && galleryItems[0].index===4,'single word tag');
+  $('#filters').children[0].click();
   const original=groups[0].text;
   groups[0].text='Make every moment count';
   const fitted=at(.4);
   $('#showGuides').click();
   check(!$('#guides').hidden && $('#guides svg').getBoundingClientRect().width>0 && pixels().hash===fitted.hash,'preview guides');
-  for(const [platform,left,right,bottom] of [['reels',.05,.84,.84],['shorts',.04,.87,.85],['tiktok',.05,.83,.82],['all',.05,.83,.82]]){
+  check(!$('.chrome')&&!$('#platform').hidden,'safe area only');
+  $('#showUI').click();
+  for(const [platform,left,right,bottom] of [['reels',.05,.84,.84],['shorts',.04,.87,.85],['tiktok',.05,.83,.82]]){
     field('#platform',platform);
-    check(!!$('#guides .chrome')===(platform!=='all'),'platform icons '+platform);
+    check($('#guides .chrome text')?.textContent===platforms[platform].title,'platform icons '+platform);
     const a=pixels(),capBottom=Math.min(1,(bottom-.25)*2);
     check(a.count>500 && a.minX>=w*left && a.maxX<w*right && a.maxY<h*capBottom && a.maxY>h*(capBottom-.18),'fit '+platform+' '+JSON.stringify(a));
   }
+  $('#showGuides').click();
+  check(!$('#platform').hidden && $('#guides .safeArea').getAttribute('visibility')==='hidden' && $('#guides .chrome'),'interface only');
+  $('#showUI').click();
+  check($('#platform').hidden && $('#guides').hidden,'hidden platform selector');
+  field('#platform','reels');
+  $('#showGuides').click();
   field('#pos','.42');
   const upper=pixels();
   check(upper.count>500 && upper.minX>=w*.05 && upper.maxX<=w*.95 && Math.abs((upper.minX+upper.maxX)/2-w/2)<w*.04 && upper.maxY<h*(.49-.25)*2,'upper centered above right icons '+JSON.stringify(upper));
@@ -232,7 +279,7 @@ function verifyStyles(check) {
     }
   }
   groups[0].text=original;
-  $('#fitCaptions').click();
+
   const unique=new Set();
   for(const [i,[name]] of styles.entries()){
     $('#gallery').children[i].click();
@@ -269,20 +316,31 @@ function verifyStyles(check) {
   check(at(4.01).count>500,'missing caption on incoming frame');
   pictureTime=null;
   field('#platform','reels');
-  $('#fitCaptions').click();
+
 }
 
 async function verifyRestored(check, wait, report) {
-  check($('#fitCaptions').checked && $('#platform').value==='reels','draft caption fit');
+  check(edits().fitCaptions && $('#platform').value==='reels','draft caption fit');
   $('#showGuides').click(); // Export with the guide visible. Blank frames must stay transparent.
   check(d.people[1].name==='Guest' && !d.people[2].active && !d.people[3].active,'restored people');
   check(d.pending && groups[0].text==='Green sky.' && $('#lines input').value==='Green sky.','draft transcript');
   check(JSON.stringify(shots)==='[[0,0],[54,1],[120,2]]' && follow && !fullSplit,'draft shots');
-  check(splitZoom===.99 && index===0 && $('#size').value==='.1' && $('#pos').value==='.42'
+  check(index===0 && $('#size').value==='.1' && $('#pos').value==='.42'
     && $('#color').value==='#00ff00' && $('#captions').checked,'draft style');
   checkShot(check,'left');
   await report('log','PASS draft restored in a fresh process');
   $('#apply').click();
+  check(!shade.hidden && $('#auto').checked && $('#videoOut').checked && $('#direct').textContent==='Export and save to new timeline','export dialog defaults to both');
+  $('#auto').click();
+  check($('#direct').textContent==='Export','video only action');
+  $('#videoOut').click();
+  check($('#videoFields').hidden && $('#direct').disabled,'empty output');
+  $('#auto').click();
+  check($('#videoFields').hidden && $('#direct').textContent==='Save new timeline','timeline only');
+  await wait(50);
+  const savedCfg=await send('getConfig');
+  check(savedCfg.saveTimeline===true && savedCfg.exportVideo===false,'persisted export dialog checkboxes');
+  $('#direct').click();
   check(busy && !$('#cancel').hidden && !$('#loadingOverlay').hidden,'render busy state');
   const progress=$('#loadingProgress'),fill=$('#loadingProgressBar');
   const visibleFill=()=>fill.getBoundingClientRect().right-progress.getBoundingClientRect().left;
@@ -291,7 +349,7 @@ async function verifyRestored(check, wait, report) {
   $('#cancel').click();
   for(let i=0;i<200 && busy;i++)await wait(25);
   check(!busy && $('#status').textContent===tr('cancelled') && $('#cancel').hidden,'render cancellation');
-  $('#apply').click();
+  $('#apply').click();$('#direct').click();
   for(let i=0;i<1200 && busy;i++)await wait(50);
   check(!busy && d.name==='Verified reel','apply: '+$('#status').textContent);
   check($('#loadingOverlay').hidden && $('#loadingProgress').hidden,'apply cleanup');
@@ -351,14 +409,14 @@ async function verifyGroup(check, wait, restored) {
     $('#focus').click();
     document.querySelectorAll('#tlShots .tl-clip')[2].click();
     $('.mode-pills .m-2').click();
-    check($('.mode-pills .m-2').textContent==='⬓ P1 / Invitada','default split label');
+    check($('.mode-pills .m-2[aria-pressed=true]').textContent==='Split · P1 / Invitada','default split label');
     field('.pairRow select','1');
     check(cuts()[2][2]===.4 && cuts()[2][3]===.83,'choose middle and right');
-    check($('.mode-pills .m-2').textContent==='⬓ P2 / Invitada','updated split pill label');
+    check($('.mode-pills .m-2[aria-pressed=true]').textContent==='Split · P2 / Invitada','updated split pill label');
     check(document.querySelectorAll('#tlShots .tl-clip')[2].querySelector('strong').textContent==='P2 / Invitada','updated timeline split label');
     $('.pairRow .swapPair').click();
     check(cuts()[2][2]===.83 && cuts()[2][3]===.4,'swap stack via swap button');
-    check($('.mode-pills .m-2').textContent==='⬓ Invitada / P2','swapped split label');
+    check($('.mode-pills .m-2[aria-pressed=true]').textContent==='Split · Invitada / P2','swapped split label');
     $('.mode-pills .extra').click();
     field('#shotInspector .insp-zoom','150');
     field('#shotInspector .insp-y','400');

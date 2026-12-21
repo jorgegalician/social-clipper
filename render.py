@@ -170,3 +170,76 @@ def export(b,d):
     finally:
         if not keep_folder:
             shutil.rmtree(folder,ignore_errors=True)
+
+
+def shot_filter(cut, w, h):
+    """Match the preview's normalized framing on the original camera pixels."""
+    if cut[1] != 'split':
+        zoom, y = cut[2:] if len(cut) == 4 else (1, .5)
+        return (f"crop=w='min(iw,ih*{w}/{h}/{zoom})':h=ih/{zoom}:"
+                f"x=iw*{cut[1]}-ow/2:y=ih*{y}-oh/2:exact=1,scale={w}:{h},setsar=1")
+
+    top, bottom = cut[2], cut[3]
+    top_scale = cut[4] if len(cut) >= 5 else 0.68
+    top_y = cut[5] if len(cut) >= 7 else 0.28
+    bottom_y = cut[6] if len(cut) >= 7 else 0.28
+    bottom_scale = cut[7] if len(cut) == 8 else top_scale
+    separate = (top < .5) != (bottom < .5)
+    panels = []
+    for label, center, face, scale in [('a', top, top_y, top_scale), ('b', bottom, bottom_y, bottom_scale)]:
+        lo = .5 if separate and center >= .5 else 0
+        hi = .5 if separate and center < .5 else 1
+        panels.append(
+            f"[{label}]crop=w='min(iw/2,ih*{w}/{h}/{scale})':h=ih/2/{scale}:"
+            f"x='clip(iw*{center}-ow/2,iw*{lo},iw*{hi}-ow)':y='clip(ih*{face}-oh*0.42,0,ih-oh)':exact=1,"
+            f"scale={w}:{h//2},setsar=1[{label}out]")
+    return 'split[a][b];' + ';'.join(panels) + ';[aout][bout]vstack'
+
+
+def local_export(meta, cuts, movie, options, tr=lambda s:s):
+    """Export the current edit without creating or changing any Resolve timeline."""
+    codec = options.get('codec')
+    rate = options.get('rate', 0)
+    if codec not in PRESETS or rate not in (0, 8000, 16000):
+        raise ValueError(tr('That Quick Export preset is unavailable.'))
+    dest = resolve_export_dir(options.get('exportDir'))
+    name = re.sub(r'[^\w .()+-]', '_', str(options.get('filename') or ''))[:80].strip('. ') or 'Reel'
+    w, h, fps, frames = (meta[k] for k in ('w','h','fps','frames'))
+    cadence = {23.976:'24000/1001',29.97:'30000/1001',59.94:'60000/1001'}.get(fps,str(fps))
+    source, offset = meta['path'], meta['offset']
+    ffmpeg = [media_tool('ffmpeg'),'-nostdin','-v','error']
+    ext = '.mov' if codec == 'prores' else '.mp4'
+    with tempfile.TemporaryDirectory(dir=dest, prefix='.SocialClipper-') as tmp:
+        target = Path(tmp)/('video'+ext)
+        # One encoder and continuous audio across cuts. Decode each interval on
+        # demand so a long clip never queues full-resolution frames in memory.
+        cmd = ffmpeg + ['-f','rawvideo','-pixel_format','yuv444p10le','-video_size',f'{w}x{h}',
+                        '-framerate',cadence,'-i','pipe:0','-ss',str(offset),'-i',source]
+        if movie:
+            cmd += ['-i',str(movie),'-filter_complex',f'[2:v]scale={w}:{h}[fg];[0:v][fg]overlay=format=auto[out]','-map','[out]']
+        else:
+            cmd += ['-map','0:v']
+        cmd += ['-map','1:a:0','-af','apad','-t',str(frames/fps)]
+        if codec == 'prores':
+            cmd += ['-c:v','prores_ks','-profile:v','3','-pix_fmt','yuv422p10le','-c:a','pcm_s16le']
+        else:
+            cmd += ['-c:v','libx264' if codec=='h264' else 'libx265','-pix_fmt','yuv420p',
+                    '-c:a','aac','-b:a','192k','-movflags','+faststart']
+            if codec == 'hevc':
+                cmd += ['-tag:v','hvc1','-x265-params','log-level=error']
+            cmd += ['-b:v',f'{rate}k'] if rate else ['-crf','18']
+        with subprocess.Popen(cmd+[str(target)],stdin=subprocess.PIPE) as encoder:
+            try:
+                for cut, end in zip(cuts, [c[0] for c in cuts[1:]]+[frames]):
+                    start = cut[0]
+                    graph = f'fps={cadence},' + shot_filter(cut,w,h)
+                    subprocess.run(ffmpeg+['-ss',str(offset+start/fps),'-i',source,'-an','-vf',graph,
+                                           '-frames:v',str(end-start),'-pix_fmt','yuv444p10le','-f','rawvideo','pipe:1'],
+                                   stdout=encoder.stdin,check=True)
+            finally:
+                encoder.stdin.close()
+        if encoder.returncode:
+            raise ValueError(tr('Check the exported resolution, audio and duration in ')+str(target))
+        verify(target,meta,codec,tr)
+        output = publish(target,dest/(name+ext),tr)
+        return dict(file=str(output),name=output.name,dir=str(dest))

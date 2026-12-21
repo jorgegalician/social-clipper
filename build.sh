@@ -52,6 +52,7 @@ swiftc -O -module-cache-path /tmp/social-clipper-cache faces.swift -o "$app/Reso
 python="$(uv --no-cache python find --managed-python 3.12)"
 "$python" -I -B bundle_runtime.py "$app/Resources"
 cp "Social Clipper.lua" media_tools.py render.py framing.py bridge.py studio.html "$app/Resources/"
+cp -R Fonts "$app/Resources/"
 iconset="$icontmp/AppIcon.iconset"
 mkdir -p "$iconset"
 for sz in 16 32 128 256 512; do

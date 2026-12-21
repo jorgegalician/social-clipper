@@ -30,11 +30,12 @@ func isValidHexColor(_ s: String) -> Bool {
     return s.dropFirst().unicodeScalars.allSatisfy { hex.contains($0) }
 }
 
-func readStoredConfig() -> (language: String, exportDir: String, allowSplit: Bool, splitZoom: Double, styleIndex: Int, styleSize: String, stylePos: String, styleColor: String, previewPct: Double, dockHeight: Double) {
+func readStoredConfig() -> (language: String, exportDir: String, allowSplit: Bool, saveTimeline: Bool, exportVideo: Bool, styleIndex: Int, styleSize: String, stylePos: String, styleColor: String, previewPct: Double, dockHeight: Double) {
     var language = "auto"
     var exportDir = defaultExportDir
     var allowSplit = true
-    var splitZoom = 0.68
+    var saveTimeline = true
+    var exportVideo = true
     var styleIndex = 0
     var styleSize = ".081"
     var stylePos = ".65"
@@ -45,7 +46,8 @@ func readStoredConfig() -> (language: String, exportDir: String, allowSplit: Boo
        let obj = try? JSONSerialization.jsonObject(with: data) as? Dict {
         if let l = obj["language"] as? String, ["auto", "en", "es"].contains(l) { language = l }
         if let sp = obj["allowSplit"] as? Bool { allowSplit = sp }
-        if let sz = obj["splitZoom"] as? Double { splitZoom = max(0.55, min(1.15, sz)) }
+        if let st = obj["saveTimeline"] as? Bool { saveTimeline = st }
+        if let ev = obj["exportVideo"] as? Bool { exportVideo = ev }
         if let si = obj["styleIndex"] as? Int, si >= 0, si < captionStyleCount { styleIndex = si }
         if let ss = obj["styleSize"] as? String, [".066", ".081", ".1"].contains(ss) { styleSize = ss }
         if let spos = obj["stylePos"] as? String, [".42", ".54", ".65"].contains(spos) { stylePos = spos }
@@ -57,7 +59,7 @@ func readStoredConfig() -> (language: String, exportDir: String, allowSplit: Boo
             if !trimmed.isEmpty { exportDir = (trimmed as NSString).expandingTildeInPath }
         }
     }
-    return (language, exportDir, allowSplit, splitZoom, styleIndex, styleSize, stylePos, styleColor, previewPct, dockHeight)
+    return (language, exportDir, allowSplit, saveTimeline, exportVideo, styleIndex, styleSize, stylePos, styleColor, previewPct, dockHeight)
 }
 
 func effectiveLang(_ language: String? = nil) -> String {
@@ -158,7 +160,8 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             "systemLang": sys,
             "effectiveLang": effectiveLang(cfg.language),
             "allowSplit": cfg.allowSplit,
-            "splitZoom": cfg.splitZoom,
+            "saveTimeline": cfg.saveTimeline,
+            "exportVideo": cfg.exportVideo,
             "styleIndex": cfg.styleIndex,
             "styleSize": cfg.styleSize,
             "stylePos": cfg.stylePos,
@@ -174,8 +177,8 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
         var cfg = readStoredConfig()
         if let l = patch["language"] as? String, ["auto", "en", "es"].contains(l) { cfg.language = l }
         if let sp = patch["allowSplit"] as? Bool { cfg.allowSplit = sp }
-        if let sz = patch["splitZoom"] as? Double { cfg.splitZoom = max(0.55, min(1.15, sz)) }
-        else if let szi = patch["splitZoom"] as? Int { cfg.splitZoom = max(0.55, min(1.15, Double(szi))) }
+        if let st = patch["saveTimeline"] as? Bool { cfg.saveTimeline = st }
+        if let ev = patch["exportVideo"] as? Bool { cfg.exportVideo = ev }
         if let si = patch["styleIndex"] as? Int, si >= 0, si < captionStyleCount { cfg.styleIndex = si }
         if let ss = patch["styleSize"] as? String, [".066", ".081", ".1"].contains(ss) { cfg.styleSize = ss }
         if let spos = patch["stylePos"] as? String, [".42", ".54", ".65"].contains(spos) { cfg.stylePos = spos }
@@ -189,7 +192,8 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             cfg.exportDir = trimmed.isEmpty ? defaultExportDir : (trimmed as NSString).expandingTildeInPath
         }
         let stored: Dict = [
-            "language": cfg.language, "allowSplit": cfg.allowSplit, "splitZoom": cfg.splitZoom,
+            "language": cfg.language, "allowSplit": cfg.allowSplit,
+            "saveTimeline": cfg.saveTimeline, "exportVideo": cfg.exportVideo,
             "styleIndex": cfg.styleIndex, "styleSize": cfg.styleSize, "stylePos": cfg.stylePos, "styleColor": cfg.styleColor,
             "previewPct": cfg.previewPct, "dockHeight": cfg.dockHeight,
             "exportDir": cfg.exportDir
@@ -223,6 +227,12 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             buildMenu(lang: effectiveLang())
             let page=root.appendingPathComponent("studio.html")
             try Data(contentsOf:resources.appendingPathComponent("studio.html")).write(to:page,options:.atomic)
+            let fonts=root.appendingPathComponent("Fonts")
+            try fm.createDirectory(at:fonts,withIntermediateDirectories:true)
+            for name in ["Michroma-Regular.ttf","SchibstedGrotesk-Variable.ttf"] {
+                let font=resources.appendingPathComponent("Fonts").appendingPathComponent(name)
+                try Data(contentsOf:font).write(to:fonts.appendingPathComponent(name),options:.atomic)
+            }
             let cfg=WKWebViewConfiguration()
             cfg.userContentController.addScriptMessageHandler(self,contentWorld:.page,name:"studio")
             cfg.mediaTypesRequiringUserActionForPlayback=[]
@@ -376,6 +386,15 @@ class Studio:NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, W
             payload["style"]=m["style"]
             payload["cuts"]=m["cuts"]
             payload["edits"]=m["edits"]
+            if let options=m["fileOnly"] as? Dict {
+                // This overlay is never imported into Resolve.
+                defer { if isFinish, activeMovie != root { try? fm.removeItem(at: activeMovie) } }
+                for key in ["filename","codec","rate"] {payload[key]=options[key]}
+                payload["exportDir"]=readStoredConfig().exportDir
+                let result=try bridge("fileOnly",payload)
+                if let path=result["file"] as? String {latest=URL(fileURLWithPath:path)}
+                return result
+            }
             let result: Dict
             do {
                 result = try bridge("apply", payload)

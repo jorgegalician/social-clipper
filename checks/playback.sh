@@ -20,6 +20,7 @@ ln -s "$resources/runtime" "$tmp/runtime"
 echo "==> WKWebView playback (brief audible tones, no microphone)"
 swiftc -D VERIFICATION main.swift -module-cache-path /tmp/social-clipper-cache checks/playback.swift -o "$tmp/probe"
 cp studio.html "$tmp/"
+cp -R Fonts "$tmp/"
 /opt/homebrew/bin/ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=s=960x540:r=30:d=6 \
   -f lavfi -i 'aevalsrc=0.035*sin(2*PI*if(lt(t\,3)\,500\,1000)*t):s=48000:d=6' \
   -vf 'drawbox=x=0:y=0:w=480:h=490:c=red:t=fill,drawbox=x=480:y=0:w=480:h=490:c=blue:t=fill,drawbox=x=280:y=0:w=16:h=490:c=white:t=fill,drawbox=x=664:y=0:w=16:h=490:c=white:t=fill' \
@@ -59,12 +60,14 @@ PYTHONPATH=. python3 checks/media.py "$tmp"
 
 mkdir "$tmp/group"
 cp studio.html "$tmp/group/"
+cp -R Fonts "$tmp/group/"
 PYTHONPATH=. python3 checks/group.py "$tmp/group"
 "$tmp/probe" "$tmp/group" group
 "$tmp/probe" "$tmp/group" group-restore
 
 mkdir "$tmp/held"
 cp studio.html "$tmp/held/"
+cp -R Fonts "$tmp/held/"
 PYTHONPATH=. python3 checks/cadence.py "$tmp/held"
 "$tmp/probe" "$tmp/held" cadence
 

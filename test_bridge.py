@@ -396,5 +396,42 @@ class BridgeTests(unittest.TestCase):
                     self.assertEqual(json.loads((cache / 'words.json').read_text()), [[0.0, 0.5, 'Hola']])
 
 
+    def test_valid_cut_and_apply_support_independent_split_panel_zoom(self):
+        self.assertTrue(bridge.valid_cut([0, 'split', .3, .7, .95, .28, .28, .6328125]))
+        self.assertFalse(bridge.valid_cut([0, 'split', .3, .7, .95, .28, .28, 5.0]))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            src = root / 'source.mov'
+            src.write_bytes(b'src')
+            media = FakeMediaItem(src, fps=24.0, res='1920x1080')
+            orig = FakeTimeline('orig', 'Ep', fps='24', w=1080, h=1920,
+                                marks={'video': {'in': 0, 'out': 47}},
+                                clips=[FakeClip(0, 48, 0, 48, media)])
+            proj = FakeProject([orig])
+            pool = FakePool(proj)
+            created = []
+            def make_tl(name):
+                tl = FakeTimeline('new', name, fps='24', w=1080, h=1920)
+                tl._audio = {1: [FakeClip(0, 48)]}
+                created.append(tl)
+                return tl
+            pool.CreateEmptyTimeline = make_tl
+            fake_r = mock.Mock(SCALE_FILL=1)
+            with mock.patch.object(bridge, 'ROOT', root), \
+                 mock.patch.object(bridge, 'p', proj, create=True), \
+                 mock.patch.object(bridge, 't', orig, create=True), \
+                 mock.patch.object(bridge, 'pool', pool, create=True), \
+                 mock.patch.object(bridge, 'r', fake_r, create=True):
+                cur = bridge.describe(marked=True)
+                bridge.apply(dict(id=cur['id'], key=cur['key'], record=cur['record'], w=cur['w'], h=cur['h'],
+                                  marked=True, style='Headline',
+                                  cuts=[[0, 'split', .28, .72, 1.1, .35, .25, .6328125]]))
+            tl = created[0]
+            bot_clip = tl.GetItemListInTrack('video', 2)[0]
+            top_clip = tl.GetItemListInTrack('video', 3)[0]
+            self.assertAlmostEqual(top_clip.props['ZoomX'], 1.1, places=3)
+            self.assertAlmostEqual(bot_clip.props['ZoomX'], 0.6328125, places=3)
+
+
 if __name__ == '__main__':
     unittest.main()

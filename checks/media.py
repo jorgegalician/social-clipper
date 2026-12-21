@@ -36,7 +36,7 @@ def verify_sound(path):
 
 def verify_overlay(root):
     payload = json.loads((root/'apply.json').read_text())
-    require(payload['cuts'] == [[0,.3],[54,.7],[120,'split',.3,.7,.99,.28,.28]], 'Unexpected Resolve cuts')
+    require(payload['cuts'] == [[0,.3],[54,.7],[120,'split',.3,.7,.6328125,.28,.28]], 'Unexpected Resolve cuts')
     require(payload['edits']['groups'][0]['text'] == 'Green sky.', 'Wrong transcript in apply')
     movie = Path(payload['movie'])
     info = json.loads(subprocess.check_output(['/opt/homebrew/bin/ffprobe','-v','error',
@@ -60,15 +60,17 @@ def verify_overlay(root):
 
 
 def verify_codecs(root, overlay):
-    # Local transcodes exercise the file validators without calling Resolve.
-    for codec, args in [('h264',['libx264','-preset','ultrafast']),
-                        ('hevc',['libx265','-preset','ultrafast','-x265-params','log-level=error']),
-                        ('prores',['prores_ks','-profile:v','3','-pix_fmt','yuv422p10le'])]:
-        output = root / (codec + ('.mov' if codec=='prores' else '.mp4'))
-        ffmpeg('-i',str(root/'source.mp4'),'-i',overlay,'-filter_complex',
-               '[0:v]crop=304:540,scale=180:320[bg];[1:v]scale=180:320[fg];[bg][fg]overlay[v]',
-               '-map','[v]','-map','0:a','-c:v',*args,'-c:a','aac',str(output))
-        render.verify(output, dict(w=180,h=320,fps=30,frames=180), codec)
+    # Exercise the production file-only route with a real overlay and a
+    # reversed pair. Keep the low-resolution fixture for fast codec checks.
+    meta = dict(path=str(root/'source.mp4'),offset=0,w=180,h=320,fps=30,frames=180)
+    cuts = [[0,.3],[54,.7],[120,'split',.7,.3,.6328125,.28,.28]]
+    for codec in ('h264','hevc','prores'):
+        options = dict(filename=codec,codec=codec,exportDir=root)
+        output = Path(render.local_export(meta,cuts,overlay,options)['file'])
+        for t,y,channel in [(.5,70,0),(2.5,70,2),(4.5,75,2),(4.5,230,0)]:
+            row = image(output,t)[y*540:(y+1)*540]
+            require(sum(row[i+channel]>150 and row[i+2-channel]<100 for i in range(0,540,3))>135,
+                    f'Wrong exported crop at {t}s, row {y} in {output}')
         verify_sound(output)
         check_caption(output)
         print('PASS local composite',codec)

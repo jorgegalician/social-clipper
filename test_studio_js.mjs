@@ -153,7 +153,7 @@ vm.runInNewContext(runnable + `
     if ('shots' in next) shots = next.shots;
     if ('follow' in next) follow = next.follow;
     if ('fullSplit' in next) fullSplit = next.fullSplit;
-    if ('splitZoom' in next) splitZoom = next.splitZoom;
+
     if ('config' in next) config = { ...config, ...next.config };
     if ('groups' in next) groups = next.groups;
     if ('index' in next) index = next.index;
@@ -162,6 +162,7 @@ vm.runInNewContext(runnable + `
 `, ctx, { filename: 'studio.html' });
 
 const api = ctx.__test;
+documentStub.querySelector('#shade').hidden=true;
 const plain = v => JSON.parse(JSON.stringify(v));
 
 // Test A: EN and ES localization key parity
@@ -175,7 +176,7 @@ api.setState({
   shots: [[0, 0]],
   follow: false,
   fullSplit: true,
-  splitZoom: 0.72,
+
 });
 assert.equal(api.effectiveModeAt(50).kind, 'split', 'Preview must show split when fullSplit is on');
 assert.equal(api.cuts()[0][1], 'split', 'Export cuts must emit split when fullSplit is on');
@@ -245,8 +246,8 @@ assert.equal(documentStub.querySelector('#clock').textContent, '0:00 / 0:05', 'L
 assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer spinner should hide after load finishes');
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Workspace loading overlay should hide after load finishes');
 
-for (const [saved,fit,platform] of [[undefined,true,'all'],[{v:3},false,'all'],
-  [{fitCaptions:false,platform:'tiktok'},false,'tiktok'],[{fitCaptions:true,platform:'unknown'},true,'all']]) {
+for (const [saved,fit,platform] of [[undefined,true,'reels'],[{v:3},true,'reels'],
+  [{fitCaptions:false,platform:'tiktok'},true,'tiktok'],[{fitCaptions:true,platform:'unknown'},true,'reels']]) {
   api.restoreFit(saved);
   assert.equal(api.edits().fitCaptions,fit);
   assert.equal(api.edits().platform,platform);
@@ -256,7 +257,7 @@ for (const [platform,expected] of [
   ['shorts',{left:.04,top:.06,right:.87,bottom:.85,rightTop:.51,crop:0}],
   ['reels',{left:.05,top:.1,right:.84,bottom:.84,rightTop:.49,crop:.047}],
   ['tiktok',{left:.05,top:.14,right:.83,bottom:.82,rightTop:.5,crop:.047}],
-  ['all',{left:.05,top:.14,right:.83,bottom:.82,rightTop:.49,crop:.047}],
+
 ]) {
   api.restoreFit({fitCaptions:true,platform});
   assert.deepEqual(plain(api.safeZone()), expected, 'Calibrated safe zone for ' + platform);
@@ -322,16 +323,16 @@ video.currentTime = 1.5;
 video.paused = false;
 video.dispatch('play');
 await Promise.resolve();
-assert.equal(documentStub.querySelector('#play').textContent, 'Ⅱ', 'External play must start UI playback');
+assert.equal(documentStub.querySelector('#play').dataset.icon, 'pause', 'External play must start UI playback');
 video.currentTime = 2.2;
 api.tick();
 assert.equal(documentStub.querySelector('#clock').textContent, '0:02 / 0:05', 'External play must drive tick/clock');
 // A stale queued 'pause' event after playback already resumed must be ignored.
 video.dispatch('pause');
-assert.equal(documentStub.querySelector('#play').textContent, 'Ⅱ', 'Stale pause event while playing must be ignored');
+assert.equal(documentStub.querySelector('#play').dataset.icon, 'pause', 'Stale pause event while playing must be ignored');
 video.paused = true;
 video.dispatch('pause');
-assert.equal(documentStub.querySelector('#play').textContent, '▶', 'External pause must stop UI playback');
+assert.equal(documentStub.querySelector('#play').dataset.icon, 'play', 'External pause must stop UI playback');
 // External play while busy must pause the video back immediately.
 api.lock(true);
 video.paused = false;
@@ -341,7 +342,7 @@ api.lock(false);
 
 video.play = async () => { throw new Error('Playback denied'); };
 await api.playFrom(1);
-assert.equal(documentStub.querySelector('#play').textContent, '▶');
+assert.equal(documentStub.querySelector('#play').dataset.icon, 'play');
 assert.equal(documentStub.querySelector('#status').className, 'error');
 
 // Gallery thumbnails animate continuously whenever visible in the app (no hover needed).
@@ -362,13 +363,13 @@ assert.ok(api.galleryState().rafId > 0, 'Gallery animation loop must reschedule 
 // Switching away from Styles tab pauses the gallery loop; returning resumes it.
 api.tab(true);
 assert.equal(api.galleryState().rafId, 0, 'Gallery animation must stop on Transcript tab');
+assert.equal(documentStub.querySelector('.options').hidden, true, 'Style options must hide on Transcript tab');
 api.tab(false, true);
 assert.equal(api.galleryState().rafId, 0, 'Gallery animation must stop on Framing tab');
 api.tab(false, false, true);
-assert.equal(api.galleryState().rafId, 0, 'Gallery animation must stop on Export tab');
-api.tab(false, false, false, true);
 assert.equal(api.galleryState().rafId, 0, 'Gallery animation must stop on People tab');
 api.tab(false);
+assert.equal(documentStub.querySelector('.options').hidden, false, 'Style options must show on Styles tab');
 assert.ok(api.galleryState().rafId > 0, 'Gallery animation must resume on Styles tab');
 
 // Locking (busy overlay / export) and document visibility pause and resume the loop.

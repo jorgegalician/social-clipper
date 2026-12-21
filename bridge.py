@@ -149,9 +149,9 @@ def source_dimensions(media):
     except ValueError:pass
     return 1920.0,1080.0
 
-def minimum_split_zoom(w,h,sw,sh):
-    # Round up to the slider step so a panel never spans more than half the source.
-    return max(.55,math.ceil(200*w*sh/(h*sw))/100)
+def panel_scale(w,h,sw,sh):
+    # Fill one half-height panel without crossing the source midpoint.
+    return max(.5,2*w*sh/(h*sw))
 
 def describe(marked=None):
     global source
@@ -190,7 +190,7 @@ def describe(marked=None):
     fingerprint=[path,os.stat(path).st_mtime_ns,start,frames,fps,sfps]
     key=hashlib.sha256(json.dumps(fingerprint).encode()).hexdigest()[:20]
     return dict(id=identify(),name=t.GetName(),key=key,path=path,offset=start/sfps,frames=frames,fps=fps,
-                minSplitZoom=minimum_split_zoom(w,h,*source_dimensions(source)),
+                panelScale=panel_scale(w,h,*source_dimensions(source)),
                 w=w,h=h,pan=0 if marked else v.GetProperty('Pan') or 0,record=int(left),marked=marked,
                 start=start,sfps=sfps,relative=int(left-t.GetStartFrame()))
 
@@ -325,7 +325,7 @@ def crop(clip,center,width,h=None,sw=None,sh=None,zoom=1.0,crop_y=0.5):
     require(ok,'Resolve could not set the shot position.')
 
 def crop_split(clip,center,w,h,sw,sh,is_top,zoom=0.68,face_y=0.28,other_center=None):
-    zoom=max(minimum_split_zoom(w,h,sw,sh),min(1.25,float(zoom)))
+    zoom=max(panel_scale(w,h,sw,sh),min(3.0,float(zoom)))
     rend_h=h*zoom
     half_h=rend_h/2.0
     vis_h=1.0/(2.0*zoom)
@@ -357,10 +357,11 @@ def valid_cut(s):
     if len(s)==2 and _is_num(s[1]):return 0<=s[1]<=1
     if len(s)==4 and all(_is_num(v) for v in s[1:]):
         return 0<=s[1]<=1 and 1.0<=s[2]<=4.0 and 0<=s[3]<=1
-    if len(s) in (4,5,7) and s[1]=='split' and all(_is_num(v) for v in s[2:]):
+    if len(s) in (4,5,7,8) and s[1]=='split' and all(_is_num(v) for v in s[2:]):
         if not (0<=s[2]<=1 and 0<=s[3]<=1):return False
-        if len(s)>=5 and not (0.5<=s[4]<=1.3):return False
-        if len(s)==7 and not (0<=s[5]<=1 and 0<=s[6]<=1):return False
+        if len(s)>=5 and not (0.5<=s[4]<=4):return False
+        if len(s)>=7 and not (0<=s[5]<=1 and 0<=s[6]<=1):return False
+        if len(s)==8 and not (0.5<=s[7]<=4):return False
         return True
     return False
 
@@ -370,7 +371,7 @@ def track(new,label):
     require(new.SetTrackName('video',n,label),'Could not name the new track.')
     return n
 
-def apply(d):
+def validate_edits(d):
     cur=describe(d['marked'])
     require(all(cur[k]==d[k] for k in ('id','key','record','w','h')),'Your timeline or marks changed. Reload the clip before applying.')
     shots=d.get('cuts',[])
@@ -380,6 +381,15 @@ def apply(d):
     sw,sh=source_dimensions(source)
     movie=Path(d['movie']).resolve() if d.get('movie') else None
     require(not movie or movie.parent==ROOT.resolve() and movie.is_file() and movie.suffix=='.mov','Missing overlay.')
+    return cur,shots,bounds,sw,sh,movie
+
+def file_only(d):
+    cur,shots,bounds,sw,sh,movie=validate_edits(d)
+    require(shots,'Review your framing cuts.')
+    return render.local_export(cur,shots,movie,d,tr)
+
+def apply(d):
+    cur,shots,bounds,sw,sh,movie=validate_edits(d)
     name=('Reel' if cur['marked'] else t.GetName().split(' · SC ')[0].split(' · CS ')[0])+' · SC '+d['style']+' '+time.strftime('%H%M%S')
     orig_timeline=t
     new=pool.CreateEmptyTimeline(name) if cur['marked'] else t.DuplicateTimeline(name)
@@ -418,12 +428,13 @@ def apply(d):
                 start=s[0]
                 item=place(new,source,record+start,cur['start']+start*ratio,end-start,ratio,n)
                 if s[1]=='split':
-                    sz=s[4] if len(s)>=5 else 0.68
-                    fy_top=s[5] if len(s)==7 else 0.28
-                    fy_bot=s[6] if len(s)==7 else 0.28
-                    crop_split(item,s[3],cur['w'],cur['h'],sw,sh,False,sz,fy_bot,s[2])
+                    sz_top=s[4] if len(s)>=5 else 0.68
+                    sz_bot=s[7] if len(s)==8 else sz_top
+                    fy_top=s[5] if len(s)>=7 else 0.28
+                    fy_bot=s[6] if len(s)>=7 else 0.28
+                    crop_split(item,s[3],cur['w'],cur['h'],sw,sh,False,sz_bot,fy_bot,s[2])
                     top_item=place(new,source,record+start,cur['start']+start*ratio,end-start,ratio,n_top)
-                    crop_split(top_item,s[2],cur['w'],cur['h'],sw,sh,True,sz,fy_top,s[3])
+                    crop_split(top_item,s[2],cur['w'],cur['h'],sw,sh,True,sz_top,fy_top,s[3])
                 elif len(s)==4:
                     crop(item,s[1],cur['w'],cur['h'],sw,sh,s[2],s[3])
                 else:
@@ -468,6 +479,7 @@ if __name__=='__main__':
         if action=='list':result=timelines()
         elif action=='export':result=render.export(sys.modules[__name__],args)
         elif action=='apply':result=apply(args)
+        elif action=='fileOnly':result=file_only(args)
         else:
             select(args)
             result=load(True if action=='marks' else None)
