@@ -54,8 +54,11 @@ func fail(_ reason: String) -> Never {
 // Count 10 ms blocks containing each fixture tone. Never store captured sound.
 final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHandlerWithReply {
     let studio = Studio()
+    var activity: NSObjectProtocol?
     var capture: SCStream!
     var window: NSWindow!
+    var audioReady = false
+    var audioReadyWaiter: CheckedContinuation<Void, Never>?
     var low = 0, high = 0, clicks = 0, dropouts = 0, distorted = 0
     var seenTone = false, inGap = false, toneBlocks = 0
     var prevSample: Float = 0
@@ -72,6 +75,12 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         let size = block.count * 4
         guard CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: size, destination: &block) == 0
             else { fail("audio read failed") }
+        if !audioReady {
+            audioReady = true
+            let waiter = audioReadyWaiter
+            audioReadyWaiter = nil
+            waiter?.resume()
+        }
         for sample in block {
             // A 0.035-peak 1000 Hz sine at 48 kHz has max step 0.0046; >0.015 catches pops/clicks.
             if hasPrev && abs(sample - prevSample) > 0.015 { clicks += 1 }
@@ -123,6 +132,7 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
             reply([low,high,clicks,dropouts,distorted],nil)
             low = 0; high = 0; clicks = 0; dropouts = 0; distorted = 0
             seenTone = false; inGap = false; toneBlocks = 0; hasPrev = false
+            samples.removeAll(keepingCapacity: true)
         case "log": print(body["text"] ?? ""); reply(true,nil)
         case "fail", "pass":
             let passed = body["action"] as? String == "pass"
@@ -144,6 +154,11 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         guard CGPreflightScreenCaptureAccess() else {
             fail("macOS Screen & System Audio Recording permission required for the test runner")
         }
+        // Keep timers and WKWebView rAF unthrottled under .accessory activation policy.
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .latencyCritical],
+            reason: "Social Clipper playback verification"
+        )
         let cfg = WKWebViewConfiguration()
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "studio")
@@ -154,6 +169,8 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         let web = WKWebView(frame: .zero, configuration: cfg)
         window = NSWindow(contentRect: NSRect(x:0,y:0,width:1080,height:760), styleMask:[.titled], backing:.buffered, defer:false)
         window.title = "Social Clipper · Playback check"
+        window.level = .floating
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.contentView = web
         window.orderFrontRegardless()
         // Only these phases read the audio meter. Avoid opening a stream
@@ -180,6 +197,18 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         capture = SCStream(filter: filter, configuration: settings, delegate: self)
         try capture.addStreamOutput(self, type: .audio, sampleHandlerQueue: .main)
         try await capture.startCapture()
+        // Wait for ScreenCaptureKit to start delivering PCM buffers before playback begins.
+        if !audioReady {
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                audioReadyWaiter = cont
+                DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(5)) { [weak self] in
+                    guard let self, let waiter = self.audioReadyWaiter else { return }
+                    self.audioReadyWaiter = nil
+                    waiter.resume()
+                }
+            }
+            if !audioReady { fail("audio capture produced no samples") }
+        }
     }
 }
 

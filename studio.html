@@ -1120,7 +1120,7 @@ function onVideoSeeked(){
 }
 // The playback clock can cross a cut while the previous picture is still
 // visible. Use the presented picture's timestamp for both crop and draw.
-let pictureTime=null,pictureId=null,volTimer=0;
+let pictureTime=null,pictureId=null,volTimer=0,playPending=0,lastRafAt=0,fallbackTimer=0;
 function stopVolumeFade(){if(volTimer){clearTimeout(volTimer);volTimer=0}}
 function fadeVolume(target,ms,seq){
  stopVolumeFade();
@@ -1160,6 +1160,7 @@ function waitSeekReady(seq){
 }
 function stopTicks(){
  cancelAnimationFrame(rafId);rafId=0;
+ clearTimeout(fallbackTimer);fallbackTimer=0;
  stopVolumeFade();
  if(pictureId!==null)activeV.cancelVideoFrameCallback(pictureId);
  pictureId=null;pictureTime=null
@@ -1169,12 +1170,16 @@ function trackPicture(seq){
  pictureId=activeV.requestVideoFrameCallback((_,frame)=>{
   if(seq!==playSeq||!playing)return;
   pictureTime=frame.mediaTime;
+  if(!fallbackTimer&&performance.now()-lastRafAt>40){
+   fallbackTimer=setTimeout(()=>{fallbackTimer=0;if(seq===playSeq)advancePlayhead()},0)
+  }
   trackPicture(seq)
  })
 }
 function pausePlayer(atTime=null){
  const wasPlaying=playing;
  playSeq++;
+ playPending=0;
  stopTicks();
  playing=false;previewEnd=null;
  activeV.pause();
@@ -1203,13 +1208,18 @@ function syncUI(){
  if(!$('#lines').hidden)groups.forEach((g,i)=>$('#lines').children[i]?.classList.toggle('active',playhead>=g.start&&playhead<g.end));
  redraw()
 }
-function tick(){
- if(!playing||!d)return;
+function advancePlayhead(){
+ if(!playing||!d)return false;
  const dur=clipDur();
  playhead=Math.min(dur,activeV.currentTime);
- if(previewEnd!==null&&playhead>=previewEnd){pausePlayer(previewEnd);return}
- if(activeV.paused){pausePlayer(playhead);return}
+ if(previewEnd!==null&&playhead>=previewEnd){pausePlayer(previewEnd);return false}
+ if(activeV.paused){pausePlayer(playhead);return false}
  syncUI();
+ return true
+}
+function tick(){
+ lastRafAt=performance.now();
+ if(!advancePlayhead())return;
  rafId=requestAnimationFrame(tick)
 }
 async function playFrom(fromTime,stopAt=null){
@@ -1219,7 +1229,7 @@ async function playFrom(fromTime,stopAt=null){
  const seq=++playSeq;
  const startT=Math.max(0,Math.min(clipDur()-0.005,fromTime));
  stopTicks();
- pendingSeekT=null;playhead=startT;previewEnd=stopAt;playing=true;
+ pendingSeekT=null;playhead=startT;previewEnd=stopAt;playing=true;playPending=seq;
  iconPlay(true);
  // Keep sound, picture and captions on the same media clock, including after seeks.
  activeV.muted=false;
@@ -1235,8 +1245,17 @@ async function playFrom(fromTime,stopAt=null){
   }else{
    activeV.volume=initialVolume;
   }
+  if(activeV.seeking){
+   await waitSeekReady(seq);
+   if(seq!==playSeq||!playing)return
+  }
   seekVideo(startT);
+  if(activeV.seeking){
+   await waitSeekReady(seq);
+   if(seq!==playSeq||!playing)return
+  }
   trackPicture(seq);
+  playPending=0;
   await activeV.play();
   if(seq!==playSeq||!playing)return;
   if(initialVolume<1){
@@ -1248,7 +1267,7 @@ async function playFrom(fromTime,stopAt=null){
   if(seq===playSeq){pausePlayer();statusKey('previewError',null,true)}
   return
  }
- if(seq===playSeq&&playing)rafId=requestAnimationFrame(tick)
+ if(seq===playSeq&&playing){lastRafAt=performance.now();rafId=requestAnimationFrame(tick)}
 }
 function onVideoPlay(){
  if(activeV.paused)return;
@@ -1258,7 +1277,7 @@ function onVideoPlay(){
  playFrom(t)
 }
 function onVideoPause(){
- if(!playing||!activeV.paused)return;
+ if(!playing||!activeV.paused||playPending===playSeq)return;
  playhead=Math.min(clipDur(),activeV.currentTime);
  pausePlayer()
 }

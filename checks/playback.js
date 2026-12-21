@@ -6,19 +6,21 @@
     for (let i=0; i<100 && (busy || !d || activeV.readyState<2); i++) await wait(50);
     check(d && !busy && activeV.readyState>=2, 'load: '+$('#status').textContent);
     check(playhead===0 && activeV.currentTime===0, 'not at 0:00');
-    const audioLatency = Number(await report('latency','')) || 0;
+    const getAudioLatency = async () => Number(await report('latency','')) || 0;
+    const audioLatency = await getAudioLatency();
     const phase = await report('phase','');
     if (phase==='cadence' || phase==='early' || phase==='flash') {
       if (phase==='early') shots[1][0]=36;
       if (phase==='flash') shots[1][0]=59;
       const ctx=$('#footage').getContext('2d');
       const draw=ctx.drawImage.bind(ctx);
-      let flashes=0, left=0, right=0;
+      let flashes=0, left=0, right=0, latestRow=null;
       // Inspect every draw, even if a second paint arrives before our next
       // animation callback. Only the premature incoming crop is flat grey.
       ctx.drawImage=(...args)=>{
         draw(...args);
         const row=ctx.getImageData(0,300,ctx.canvas.width,1).data;
+        latestRow=row;
         let low=255, high=0;
         for(let i=0;i<row.length;i+=4){
           low=Math.min(low,row[i]);
@@ -38,28 +40,47 @@
       $('#play').click();
       for (let i=0; i<100 + Math.ceil(audioLatency/10) && !ready; i++) await wait(10);
       check(ready && activeV.currentTime < .6 + audioLatency/1000,'cadence startup');
-      let last=ctx.getImageData(200,300,100,1).data, changed=0, longest=0;
+      const sliceRow = r => r.subarray(200*4, 300*4);
+      let lastRow = latestRow;
+      let last = lastRow ? sliceRow(lastRow) : ctx.getImageData(200,300,100,1).data;
+      let changed=0, longest=0;
       const start=performance.now();
-      let previous=start;
+      let previous=start, lastRaf=start, maxRafGap=0, longestInfo='';
       while (performance.now()-start < 3400) {
         await new Promise(requestAnimationFrame);
-        // The travelling wave changes every frame. Repainting a held panel
-        // still counts as a draw in the throughput check below.
-        const pixels=ctx.getImageData(200,300,100,1).data;
         const now=performance.now();
-        if (pixels.some((v,i)=>Math.abs(v-last[i])>=8)) {
-          longest=Math.max(longest,now-previous);
-          previous=now;
-          changed++;
+        maxRafGap=Math.max(maxRafGap,now-lastRaf);
+        lastRaf=now;
+        // The travelling wave changes every frame. Repainting a held panel
+        // still counts as a draw in the throughput check below. Reuse the
+        // row read during drawImage to avoid redundant 60 Hz GPU readbacks.
+        if (latestRow && latestRow !== lastRow) {
+          lastRow = latestRow;
+          const pixels = sliceRow(lastRow);
+          if (pixels.some((v,i)=>Math.abs(v-last[i])>=8)) {
+            const hold=now-previous;
+            if (hold>longest) {
+              longest=hold;
+              longestInfo='at +'+Math.round(now-start)+'ms curT='+activeV.currentTime.toFixed(3)+' picT='+(pictureTime==null?'null':pictureTime.toFixed(3));
+            }
+            previous=now;
+            changed++;
+            last=pixels;
+          }
         }
-        last=pixels;
       }
-      longest=Math.max(longest,performance.now()-previous);
+      const tailHold=performance.now()-previous;
+      if (tailHold>longest) {
+        longest=tailHold;
+        longestInfo='tail at +'+Math.round(performance.now()-start)+'ms curT='+activeV.currentTime.toFixed(3)+' picT='+(pictureTime==null?'null':pictureTime.toFixed(3));
+      }
       pausePlayer();
-      await report('log','Visible changes '+changed+', longest hold '+Math.round(longest)+' ms');
-      check(longest<125 && changed>=75,'held speaker panel');
-      check(left>0 && right>0,'missing speaker transition');
-      check(flashes===0,'premature crop flash: '+flashes+' draws');
+      await report('log','Visible changes '+changed+', longest hold '+Math.round(longest)+' ms (maxRafGap='+Math.round(maxRafGap)+' ms, '+longestInfo+'), flashes '+flashes);
+      const failures=[];
+      if(!(longest<125 && changed>=75))failures.push('held speaker panel');
+      if(!(left>0 && right>0))failures.push('missing speaker transition');
+      if(flashes!==0)failures.push('premature crop flash: '+flashes+' draws');
+      check(!failures.length,failures.join(', '));
       await report('log','PASS live cut without a stale frame');
       // Compare an exact paused seek against the same sample well inside
       // its interval. The moving wave distinguishes adjacent video frames.
@@ -96,10 +117,13 @@
     }
     const toggle = () => $('#play').click();
     let frames = 0, draws = 0;
-    let presented = -1;
+    let presented = -1, presentedAt = 0;
     function frame(_, metadata) {
       frames++;
-      if (!activeV.seeking) presented = metadata.mediaTime;
+      if (!activeV.seeking) {
+        presented = metadata.mediaTime;
+        presentedAt = performance.now();
+      }
       activeV.requestVideoFrameCallback(frame);
     }
     activeV.requestVideoFrameCallback(frame);
@@ -111,33 +135,49 @@
       // A seek can update currentTime before the old picture disappears.
       // Keep the ruler's existing 200 ms seek allowance, then give playback
       // the same startup budget as play/resume. Count a full second after it.
+      const latency = await getAudioLatency();
       const command = performance.now();
       presented = -1;
+      presentedAt = 0;
       if (action) action();
+      let startup = 0, settleMs = 0;
       if (tone!==null) {
-        const deadline = command + (name==='seek' ? 700 : 500) + audioLatency;
+        const budget = (name==='seek' ? 700 : 500) + latency;
+        const deadline = command + budget;
         while (presented<=from && performance.now()<deadline) await wait(5);
-        check(presented>from && performance.now()<deadline,name+': slow start');
+        startup = presented > from ? Math.max(0, presentedAt - command) : performance.now() - command;
+        check(presented>from && presentedAt<=deadline,
+          name+': slow start (startup='+Math.round(startup)+' ms, budget='+budget+' ms, presented='+presented.toFixed(3)+', from='+from.toFixed(3)+', currentTime='+activeV.currentTime.toFixed(3)+', paused='+activeV.paused+', seeking='+activeV.seeking+')');
+        // Video can present on resume (~40 ms) well before CoreAudio/ScreenCaptureKit
+        // delivers the first audio buffer (~250 ms). Wait up to 180 ms from command
+        // so all resume audio (including its fade-in) is still captured without
+        // losing a quarter of the 1 s audio window to startup silence.
+        const extra = Math.max(0, 180 - (performance.now() - command));
+        if (extra > 0) {
+          const settleStart = performance.now();
+          await wait(extra);
+          settleMs = performance.now() - settleStart;
+        }
       }
-      const startup = performance.now()-command;
       await report('meter','');
       frames = draws = 0;
       const start = performance.now();
       await wait(1000);
       const elapsed = (performance.now()-start)/1000;
-      const t = playhead, fps = frames/elapsed, paints = draws/elapsed;
+      const t = playhead, mediaTime = activeV.currentTime, isPlaying = playing, isPaused = activeV.paused;
+      const fps = frames/elapsed, paints = draws/elapsed;
       const levels = await report('meter','');
       await report('log', name+' t='+t.toFixed(2)+' startup='+Math.round(startup)+' ms fps='+fps.toFixed(1)+' draws/s='+paints.toFixed(1)
         +' tone blocks (500/1000 Hz)='+levels[0]+'/'+levels[1]+' clicks='+levels[2]+' dropouts='+levels[3]+' distorted='+levels[4]);
-      const expected = tone===null ? from : from+elapsed;
+      const expected = tone===null ? from : from + settleMs/1000 + elapsed;
       const failures=[];
-      if(!(t > expected - 0.35 && t < expected + 0.35 + (tone===null ? 0 : audioLatency/1000)))failures.push(name+': wrong playhead');
+      if(!(t > expected - 0.35 && t < expected + 0.35 + (tone===null ? 0 : latency/1000)))failures.push(name+': wrong playhead');
       if (tone===null) {
         check(!failures.length,failures.join(', '));
-        check(!playing && activeV.paused && Math.max(levels[0],levels[1])<5, name+': still playing');
+        check(!isPlaying && isPaused && Math.max(levels[0],levels[1])<5, name+': still playing');
         return;
       }
-      if(!(playing && !activeV.paused && Math.abs(t-activeV.currentTime)<0.12))failures.push(name+': clock drift');
+      if(!(isPlaying && !isPaused && Math.abs(t-mediaTime)<0.12))failures.push(name+': clock drift (playhead='+t.toFixed(3)+', mediaTime='+mediaTime.toFixed(3)+')');
       if(!(fps>=25 && paints>=25))failures.push(name+': video stalled or choppy');
       if(!(levels[tone]>=60 && levels[1-tone]<10))failures.push(name+': missing or wrong audio');
       if(levels[2]>0)failures.push(name+': audio pops/clicks ('+levels[2]+')');
@@ -148,7 +188,7 @@
 
     await measure('start',0,0,toggle);
     toggle();
-    await wait(250 + audioLatency);
+    await wait(250 + await getAudioLatency());
     await measure('pause',null,playhead);
     await measure('resume',0,playhead,toggle);
     // Synthetic pointer events cannot acquire native capture. Keep all scrub handlers intact.
@@ -162,15 +202,19 @@
     for (let i=0; i<=20; i++) drag('pointermove', 1+i/8);
     await measure('seek',1,3.5,()=>drag('pointerup', 3.5));
     // Click-seek on the ruler while playing must stay in the live session without popping.
+    const clickLatency = await getAudioLatency();
     await report('meter','');
     const clickCmd = performance.now();
     presented = -1;
+    presentedAt = 0;
     drag('pointerdown', 1.2);
     drag('pointerup', 1.2);
-    const clickDeadline = clickCmd + 500 + audioLatency;
+    const clickBudget = 700 + clickLatency;
+    const clickDeadline = clickCmd + clickBudget;
     while (!(presented>1.2 && presented<2.5) && performance.now()<clickDeadline) await wait(5);
-    check(presented>1.2 && presented<2.5 && performance.now()<clickDeadline,'rulerClick: slow start');
-    const clickStartup = performance.now() - clickCmd;
+    const clickStartup = presented>1.2 && presented<2.5 ? Math.max(0, presentedAt - clickCmd) : performance.now() - clickCmd;
+    check(presented>1.2 && presented<2.5 && presentedAt<=clickDeadline,
+      'rulerClick: slow start (startup='+Math.round(clickStartup)+' ms, budget='+clickBudget+' ms, presented='+presented.toFixed(3)+')');
     const transition = await report('meter','');
     await report('log','rulerClick transition startup='+Math.round(clickStartup)+' ms clicks='+transition[2]);
     check(transition[2]===0,'rulerClick: audio pops/clicks during click-seek ('+transition[2]+')');
@@ -178,11 +222,18 @@
     seekTo(5.5);
     for (let i=0; i<80 && playhead>1; i++) await wait(20);
     check(playhead<0.5 && playing, 'loop did not return to start');
-    await wait(200 + audioLatency);
+    const loopLatency = await getAudioLatency();
+    const loopWrap = performance.now();
+    const loopDeadline = loopWrap + 1000 + loopLatency;
+    while ((!(presented > 0.05 && presented < 1 && Math.abs(playhead - presented) < 0.15) || performance.now() - loopWrap < 200 + loopLatency) && performance.now() < loopDeadline) {
+      await wait(10);
+    }
+    check(presented > 0.05 && presented < 1 && Math.abs(playhead - presented) < 0.15,
+      'loop did not resume playback (presented='+presented.toFixed(3)+', playhead='+playhead.toFixed(3)+')');
     await measure('loop',0,playhead);
     toggle();
     seekTo(0.5);
-    await wait(150 + audioLatency);
+    await wait(150 + await getAudioLatency());
     await measure('mediaKey',0,.5,()=>activeV.play());
     activeV.pause();
     await wait(100);

@@ -318,6 +318,30 @@ await api.playFrom(0);
 assert.equal(video.loop, true, 'Full preview must always loop');
 api.pausePlayer();
 
+// Presented video frames must advance playhead and repaint footage even if rAF is throttled.
+let vfcCb = null, vfcId = 0;
+video.requestVideoFrameCallback = fn => { vfcCb = fn; return ++vfcId; };
+video.cancelVideoFrameCallback = () => { vfcCb = null; };
+video.readyState = 4;
+video.videoWidth = 960;
+video.videoHeight = 540;
+video.currentTime = 0;
+await api.playFrom(0);
+assert.equal(typeof vfcCb, 'function', 'playFrom must register requestVideoFrameCallback');
+nowMs += 60;
+video.currentTime = 2.05;
+const prevVfc = vfcCb;
+prevVfc(0, { mediaTime: 2.033 });
+await new Promise(r => setTimeout(r, 10));
+assert.equal(documentStub.querySelector('#clock').textContent, '0:02 / 0:05', 'rVFC fallback must advance playhead when rAF stalls');
+assert.equal(typeof vfcCb, 'function', 'rVFC must reschedule itself while playing');
+api.pausePlayer();
+delete video.requestVideoFrameCallback;
+delete video.cancelVideoFrameCallback;
+delete video.readyState;
+delete video.videoWidth;
+delete video.videoHeight;
+
 // External media-key play/pause directly on <video> must sync JS playback state.
 video.currentTime = 1.5;
 video.paused = false;
@@ -330,6 +354,28 @@ assert.equal(documentStub.querySelector('#clock').textContent, '0:02 / 0:05', 'E
 // A stale queued 'pause' event after playback already resumed must be ignored.
 video.dispatch('pause');
 assert.equal(documentStub.querySelector('#play').dataset.icon, 'pause', 'Stale pause event while playing must be ignored');
+// A stale queued 'pause' event while playFrom awaits an in-flight scrub seek must also be ignored.
+video.paused = true;
+video.seeking = true;
+video.currentTime = 1.125;
+let releaseSeek = null;
+const origAdd = video.addEventListener.bind(video);
+const origRemove = video.removeEventListener;
+video.addEventListener = (type, fn, opts) => {
+  if (type === 'seeked') { releaseSeek = fn; return; }
+  return origAdd(type, fn, opts);
+};
+video.removeEventListener = () => {};
+const pendingPlay = api.playFrom(3.5);
+video.dispatch('pause');
+assert.equal(documentStub.querySelector('#play').dataset.icon, 'pause', 'Stale pause during seek settle must not cancel playFrom');
+video.seeking = false;
+releaseSeek();
+await pendingPlay;
+assert.equal(video.paused, false, 'playFrom must still call play() after in-flight seek settles');
+assert.equal(video.currentTime, 3.5, 'playFrom must seek to target after in-flight seek settles');
+video.addEventListener = origAdd;
+video.removeEventListener = origRemove;
 video.paused = true;
 video.dispatch('pause');
 assert.equal(documentStub.querySelector('#play').dataset.icon, 'play', 'External pause must stop UI playback');

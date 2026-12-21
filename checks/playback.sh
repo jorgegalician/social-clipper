@@ -17,6 +17,10 @@ if ! BUILD_DIR="$tmp" bash build.sh >"$tmp/build.log" 2>&1; then
 fi
 resources="$tmp/Social Clipper.app/Contents/Resources"
 ln -s "$resources/runtime" "$tmp/runtime"
+# Serialize audible/GUI verification across concurrent invocations so parallel
+# test runs cannot capture each other's tones or occlude each other's windows.
+exec 9>/tmp/social-clipper-playback.lock
+python3 -c 'import fcntl; fcntl.flock(0, fcntl.LOCK_EX)' <&9
 echo "==> WKWebView playback (brief audible tones, no microphone)"
 swiftc -D VERIFICATION main.swift -module-cache-path /tmp/social-clipper-cache checks/playback.swift -o "$tmp/probe"
 cp studio.html "$tmp/"
