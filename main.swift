@@ -1,4 +1,6 @@
 import AppKit
+import AVFoundation
+import CoreAudio
 import WebKit
 #if !VERIFICATION
 import Sparkle
@@ -30,7 +32,7 @@ func isValidHexColor(_ s: String) -> Bool {
     return s.dropFirst().unicodeScalars.allSatisfy { hex.contains($0) }
 }
 
-func readStoredConfig() -> (language: String, exportDir: String, allowSplit: Bool, saveTimeline: Bool, exportVideo: Bool, styleIndex: Int, styleSize: String, stylePos: String, styleColor: String, previewPct: Double, dockHeight: Double) {
+func readStoredConfig() -> (language: String, exportDir: String, allowSplit: Bool, saveTimeline: Bool, exportVideo: Bool, styleIndex: Int, styleSize: String, stylePos: String, styleColor: String, styleDefaults: [String:[String:String]], previewPct: Double, dockHeight: Double) {
     var language = "auto"
     var exportDir = defaultExportDir
     var allowSplit = true
@@ -40,6 +42,7 @@ func readStoredConfig() -> (language: String, exportDir: String, allowSplit: Boo
     var styleSize = ".081"
     var stylePos = ".65"
     var styleColor = ""
+    var styleDefaults = [String:[String:String]]()
     var previewPct = 35.0
     var dockHeight = 156.0
     if let data = try? Data(contentsOf: configURL),
@@ -49,9 +52,10 @@ func readStoredConfig() -> (language: String, exportDir: String, allowSplit: Boo
         if let st = obj["saveTimeline"] as? Bool { saveTimeline = st }
         if let ev = obj["exportVideo"] as? Bool { exportVideo = ev }
         if let si = obj["styleIndex"] as? Int, si >= 0, si < captionStyleCount { styleIndex = si }
-        if let ss = obj["styleSize"] as? String, [".066", ".081", ".1"].contains(ss) { styleSize = ss }
+        if let ss = obj["styleSize"] as? String, [".066", ".081", ".1", ".13"].contains(ss) { styleSize = ss }
         if let spos = obj["stylePos"] as? String, [".42", ".54", ".65"].contains(spos) { stylePos = spos }
         if let sc = obj["styleColor"] as? String, isValidHexColor(sc) { styleColor = sc }
+        styleDefaults = obj["styleDefaults"] as? [String:[String:String]] ?? [:]
         if let pp = obj["previewPct"] as? Double { previewPct = max(20.0, min(65.0, pp)) }
         if let dh = obj["dockHeight"] as? Double { dockHeight = max(135.0, min(420.0, dh)) }
         if let dir = obj["exportDir"] as? String {
@@ -59,7 +63,7 @@ func readStoredConfig() -> (language: String, exportDir: String, allowSplit: Boo
             if !trimmed.isEmpty { exportDir = (trimmed as NSString).expandingTildeInPath }
         }
     }
-    return (language, exportDir, allowSplit, saveTimeline, exportVideo, styleIndex, styleSize, stylePos, styleColor, previewPct, dockHeight)
+    return (language, exportDir, allowSplit, saveTimeline, exportVideo, styleIndex, styleSize, stylePos, styleColor, styleDefaults, previewPct, dockHeight)
 }
 
 func effectiveLang(_ language: String? = nil) -> String {
@@ -268,6 +272,105 @@ func bridge(_ action:String, _ args:Dict = [:]) throws -> Dict {
     #endif
 }
 
+/// How long sound takes to reach the current output, including virtual devices.
+func defaultOutputLatencyMs() -> Int {
+    var devID = AudioDeviceID(0)
+    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+    var addr = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+    )
+    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &devID) == noErr,
+          devID != kAudioObjectUnknown else { return 0 }
+    var rate: Double = 0
+    size = UInt32(MemoryLayout<Double>.size)
+    addr = AudioObjectPropertyAddress(
+        mSelector: kAudioDevicePropertyNominalSampleRate,
+        mScope: kAudioObjectPropertyScopeOutput,
+        mElement: kAudioObjectPropertyElementMain
+    )
+    guard AudioObjectGetPropertyData(devID, &addr, 0, nil, &size, &rate) == noErr, rate > 0 else { return 0 }
+    func u32(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> UInt32 {
+        var value: UInt32 = 0
+        var s = UInt32(MemoryLayout<UInt32>.size)
+        var a = AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        return AudioObjectGetPropertyData(obj, &a, 0, nil, &s, &value) == noErr ? value : 0
+    }
+    let devLat = u32(devID, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput)
+    let safety = u32(devID, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeOutput)
+    let buffer = u32(devID, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeOutput)
+    var streamsSize: UInt32 = 0
+    var streamsAddr = AudioObjectPropertyAddress(
+        mSelector: kAudioDevicePropertyStreams,
+        mScope: kAudioObjectPropertyScopeOutput,
+        mElement: kAudioObjectPropertyElementMain
+    )
+    var streamLat: UInt32 = 0
+    if AudioObjectGetPropertyDataSize(devID, &streamsAddr, 0, nil, &streamsSize) == noErr, streamsSize > 0 {
+        var streams = [AudioStreamID](repeating: 0, count: Int(streamsSize) / MemoryLayout<AudioStreamID>.size)
+        if AudioObjectGetPropertyData(devID, &streamsAddr, 0, nil, &streamsSize, &streams) == noErr {
+            streamLat = streams.map { u32($0, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal) }.max() ?? 0
+        }
+    }
+    return Int((Double(devLat + streamLat + safety + buffer) / rate * 1000).rounded())
+}
+
+/// Serves a draft preview's sound as interleaved 16-bit PCM. The page plays it from
+/// memory because WebKit's video element needs about 300 ms to restart sound after a seek.
+final class PreviewSound: NSObject, WKURLSchemeHandler {
+    static let scheme = "previewsound"
+    static let rate = 48000, channels = 2
+    private var active = Set<ObjectIdentifier>()
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        let id = ObjectIdentifier(task)
+        active.insert(id)
+        let url = task.request.url!
+        let file = URL(fileURLWithPath: url.path).resolvingSymlinksInPath()
+        Task.detached(priority: .userInitiated) {
+            let result: Result<Data, Error>
+            do { result = .success(try await PreviewSound.decode(file)) } catch { result = .failure(error) }
+            await MainActor.run {
+                // WebKit raises an exception if a stopped task gets a reply.
+                guard self.active.remove(id) != nil else { return }
+                switch result {
+                case .success(let pcm):
+                    task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: [
+                        "Content-Type": "application/octet-stream", "Content-Length": "\(pcm.count)",
+                        "Access-Control-Allow-Origin": "*"])!)
+                    task.didReceive(pcm)
+                    task.didFinish()
+                case .failure(let error): task.didFailWithError(error)
+                }
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { active.remove(ObjectIdentifier(task)) }
+
+    static func decode(_ file: URL) async throws -> Data {
+        guard file.path.hasPrefix(root.resolvingSymlinksInPath().path + "/") else { throw Failure("Not a preview") }
+        let asset = AVURLAsset(url: file)
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw Failure("No sound") }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: channels,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+        output.alwaysCopiesSampleData = false
+        reader.add(output)
+        guard reader.startReading() else { throw reader.error ?? Failure("Unreadable sound") }
+        var pcm = Data()
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = buffer.dataBuffer else { continue }
+            pcm.append(try block.dataBytes())
+        }
+        guard reader.status == .completed else { throw reader.error ?? Failure("Unreadable sound") }
+        return pcm
+    }
+}
+
 class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     var win:NSWindow!
     var web:WKWebView!
@@ -293,6 +396,7 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
             "styleSize": cfg.styleSize,
             "stylePos": cfg.stylePos,
             "styleColor": cfg.styleColor,
+            "styleDefaults": cfg.styleDefaults,
             "previewPct": cfg.previewPct,
             "dockHeight": cfg.dockHeight,
             "exportDir": cfg.exportDir,
@@ -307,9 +411,17 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
         if let st = patch["saveTimeline"] as? Bool { cfg.saveTimeline = st }
         if let ev = patch["exportVideo"] as? Bool { cfg.exportVideo = ev }
         if let si = patch["styleIndex"] as? Int, si >= 0, si < captionStyleCount { cfg.styleIndex = si }
-        if let ss = patch["styleSize"] as? String, [".066", ".081", ".1"].contains(ss) { cfg.styleSize = ss }
+        if let ss = patch["styleSize"] as? String, [".066", ".081", ".1", ".13"].contains(ss) { cfg.styleSize = ss }
         if let spos = patch["stylePos"] as? String, [".42", ".54", ".65"].contains(spos) { cfg.stylePos = spos }
         if let sc = patch["styleColor"] as? String, isValidHexColor(sc) { cfg.styleColor = sc }
+        if let id = patch["defaultIndex"] as? Int, (0..<captionStyleCount).contains(id) {
+            if let look = patch["defaultLook"] as? [String:String], let color = look["color"], isValidHexColor(color) {
+                cfg.styleDefaults[String(id)] = look
+            } else if patch["defaultLook"] is NSNull {
+                cfg.styleDefaults.removeValue(forKey: String(id))
+            }
+            if id == cfg.styleIndex { cfg.styleColor = "" }
+        }
         if let pp = patch["previewPct"] as? Double { cfg.previewPct = max(20.0, min(65.0, pp)) }
         else if let ppi = patch["previewPct"] as? Int { cfg.previewPct = max(20.0, min(65.0, Double(ppi))) }
         if let dh = patch["dockHeight"] as? Double { cfg.dockHeight = max(135.0, min(420.0, dh)) }
@@ -322,6 +434,7 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
             "language": cfg.language, "allowSplit": cfg.allowSplit,
             "saveTimeline": cfg.saveTimeline, "exportVideo": cfg.exportVideo,
             "styleIndex": cfg.styleIndex, "styleSize": cfg.styleSize, "stylePos": cfg.stylePos, "styleColor": cfg.styleColor,
+            "styleDefaults": cfg.styleDefaults,
             "previewPct": cfg.previewPct, "dockHeight": cfg.dockHeight,
             "exportDir": cfg.exportDir
         ]
@@ -362,6 +475,7 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
             }
             let cfg=WKWebViewConfiguration()
             cfg.userContentController.addScriptMessageHandler(self,contentWorld:.page,name:"studio")
+            cfg.setURLSchemeHandler(PreviewSound(),forURLScheme:PreviewSound.scheme)
             cfg.mediaTypesRequiringUserActionForPlayback=[]
             cfg.preferences.tabFocusesLinks=true
             web=WKWebView(frame:.zero,configuration:cfg)
@@ -521,8 +635,8 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
             job.executableURL=resources.appendingPathComponent("runtime/bin/ffmpeg")
             let fileOnly = m["fileOnly"] as? Bool == true
             let source=["-loglevel","error","-f","image2pipe","-framerate",rate,"-vcodec","png","-i","pipe:0"]
-            // Resolve needs a full-frame ProRes. A local composite reads a much smaller lossless strip.
-            job.arguments=source+(fileOnly ? ["-pix_fmt","argb","-c:v","qtrle","-g","300",targetMovie.path] : ["-vf","format=rgba,pad=\(w):\(h):0:\(h/4):color=black@0,scale=out_color_matrix=bt709:out_range=tv,format=yuva444p10le,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709","-c:v","prores_ks","-profile:v","4","-alpha_bits","16","-vendor","apl0",targetMovie.path])
+            // Resolve needs a full-frame ProRes. The input is a centered strip for presets or full-frame for free placement.
+            job.arguments=source+(fileOnly ? ["-pix_fmt","argb","-c:v","qtrle","-g","300",targetMovie.path] : ["-vf","format=rgba,pad=\(w):\(h):0:(oh-ih)/2:color=black@0,scale=out_color_matrix=bt709:out_range=tv,format=yuva444p10le,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709","-c:v","prores_ks","-profile:v","4","-alpha_bits","16","-vendor","apl0",targetMovie.path])
             job.standardInput=input
             try job.run()
             encoderLock.lock()
@@ -575,7 +689,7 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
                 defer { if isFinish, activeMovie != root { try? fm.removeItem(at: activeMovie) } }
                 for key in ["filename","codec","rate"] {payload[key]=options[key]}
                 payload["exportDir"]=readStoredConfig().exportDir
-                payload["captionBand"]=isFinish
+                payload["captionBand"] = isFinish && !((m["edits"] as? Dict)?["captionBox"] is Dict)
                 let result=try bridge("fileOnly",payload)
                 if let path=result["file"] as? String {latest=URL(fileURLWithPath:path)}
                 return result
@@ -602,6 +716,7 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
             replyHandler(true, nil)
             return
         }
+        if m["action"] as? String == "soundDelay" { replyHandler(defaultOutputLatencyMs(), nil); return }
         if m["action"] as? String == "chooseExportDir" {
             DispatchQueue.main.async {
                 let panel = NSOpenPanel()

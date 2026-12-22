@@ -99,6 +99,18 @@ def verify_codecs(root, overlay, band):
         print('PASS local composite',codec)
 
 
+def verify_custom(root):
+    payload = json.loads((root/'custom.json').read_text())
+    require(payload['edits']['captionBox']['y'] == .1 and not payload['captionBand'], 'Missing custom box')
+    meta = dict(path=str(root/'source.mp4'),offset=0,w=180,h=320,fps=30,frames=180)
+    options = dict(filename='custom',codec='h264',exportDir=root,captionBand=False)
+    output = Path(render.local_export(meta,payload['cuts'],root/'custom.mov',options)['file'])
+    frame = image(output,.5)
+    green = [i//3 for i in range(0,len(frame),3) if frame[i+1]>145 and frame[i]<100 and frame[i+2]<100]
+    require(sum(9<=i%180<=99 and 6<=i//180<=58 for i in green)>20, 'Missing custom caption above center strip')
+    print('PASS local composite with free caption placement')
+
+
 def check_caption(path):
     frame = image(path,.5)
     green = sum(frame[i+1]>145 and frame[i]<100 and frame[i+2]<100
@@ -110,3 +122,4 @@ if __name__ == '__main__':
     folder = Path(sys.argv[1])
     payload = verify_overlay(folder)
     verify_codecs(folder, payload['movie'], verify_band(folder))
+    verify_custom(folder)

@@ -85,7 +85,16 @@ PYTHONPATH=. python3 checks/cadence.py "$tmp/held"
 
 # Require the expected failure, not just a nonzero exit from the probe.
 expect_failure() {
-  if "$tmp/probe" "${3:-$tmp}" "${2:-negative}" >"$tmp/result" 2>&1 || ! grep -Fq "$1" "$tmp/result"; then
+  local passed=0
+  "$tmp/probe" "${3:-$tmp}" "${2:-negative}" >"$tmp/result" 2>&1 && passed=1
+  # macOS dropping the capture says nothing about the copy. Ask once more.
+  if grep -Fq 'application connection being interrupted' "$tmp/result"; then
+    echo "NOTE: macOS interrupted the capture, repeating: $1"
+    sleep 2
+    passed=0
+    "$tmp/probe" "${3:-$tmp}" "${2:-negative}" >"$tmp/result" 2>&1 && passed=1
+  fi
+  if [ "$passed" = 1 ] || ! grep -Fq "$1" "$tmp/result"; then
     cat "$tmp/result" >&2
     echo "FAIL: expected rejection for $1" >&2
     exit 1
@@ -95,7 +104,7 @@ expect_failure() {
 }
 
 if [ "${1:-}" = --self-test ]; then
-  sed 's/activeV.muted=false;/activeV.muted=true;/' studio.html >"$tmp/studio.html"
+  sed 's/source.connect(gain).connect/gain.connect/' studio.html >"$tmp/studio.html"
   expect_failure 'start: missing or wrong audio'
   sed 's/await activeV.play()/await activeV.play();setTimeout(()=>{const c=new AudioContext(),b=c.createBuffer(1,48,48000),d=b.getChannelData(0);d[10]=0.05;d[11]=-0.05;const s=c.createBufferSource();s.buffer=b;s.connect(c.destination);s.start();setTimeout(()=>c.close(),200)},400)/' studio.html >"$tmp/studio.html"
   expect_failure 'start: audio pops/clicks'
@@ -105,6 +114,19 @@ if [ "${1:-}" = --self-test ]; then
   expect_failure 'start: slow start'
   sed 's/if(resumeAfterScrub){playFrom(playhead)}/if(resumeAfterScrub){seekVideo(playhead)}/' studio.html >"$tmp/studio.html"
   expect_failure 'seek: slow start'
+  # Recreate the old race by letting the video clock run without seeking on press.
+  sed -e 's/if(rulerSeeking)return true;//' -e '/^  playFrom(playhead);$/d' studio.html >"$tmp/studio.html"
+  expect_failure 'rulerClick: lost click target'
+  sed 's/^  seekVideo(startT);$/  if(wasLive){await new Promise(r=>setTimeout(r,250));if(seq!==playSeq)return} seekVideo(startT);/' studio.html >"$tmp/studio.html"
+  expect_failure 'rulerClick: delayed response'
+  sed 's/at=soundCtx.currentTime+soundLead;/at=soundCtx.currentTime+(rulerSeeking?.25:soundLead);/' studio.html >"$tmp/studio.html"
+  expect_failure 'rulerClick: delayed response'
+  sed 's/ out.gain.linearRampToValueAtTime(0,end+soundFade);//' studio.html >"$tmp/studio.html"
+  expect_failure 'audio pops'
+  sed 's/ if(activeV.playbackRate!==rate)activeV.playbackRate=rate;*$//' studio.html >"$tmp/studio.html"
+  expect_failure 'resync: picture still off'
+  sed 's/followSound(pictureTime);/followSound(pictureTime+.2);/' studio.html >"$tmp/studio.html"
+  expect_failure 'picture out of sync with sound'
   sed 's/const index=speakerIndex(side);/const index=side===1?0:1;/' studio.html >"$tmp/studio.html"
   expect_failure 'left crop row' crop
   sed 's/const index=speakerIndex(side);/const index=side===3?0:speakerIndex(side);/' studio.html >"$tmp/group/studio.html"

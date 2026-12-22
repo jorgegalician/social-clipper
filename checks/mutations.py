@@ -116,6 +116,9 @@ def fixture(base, tmp, name):
     """A fresh copy of the draft as it was right after editing."""
     folder = tmp/name
     shutil.copytree(base/'after-edit', folder)
+    # The app only plays sound from its own folder, so point the clip at this copy.
+    clip = folder/'clip.json'
+    clip.write_text(clip.read_text().replace(str(base)+'/', str(folder)+'/'))
     return folder
 
 

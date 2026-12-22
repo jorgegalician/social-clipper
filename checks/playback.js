@@ -7,6 +7,8 @@
     check(d && !busy && activeV.readyState>=2, 'load: '+$('#status').textContent);
     check(playhead===0 && activeV.currentTime===0, 'not at 0:00');
     const getAudioLatency = async () => Number(await report('latency','')) || 0;
+    for (let i=0; i<100 && !sound; i++) await wait(20);
+    check(sound && Math.abs(sound.duration-clipDur())<.03, 'preview sound not loaded into memory');
     const audioLatency = await getAudioLatency();
     const phase = await report('phase','');
     if (phase==='cadence' || phase==='early' || phase==='flash') {
@@ -126,12 +128,17 @@
     }
     const toggle = () => $('#play').click();
     let frames = 0, draws = 0;
-    let presented = -1, presentedAt = 0;
+    let presented = -1, presentedAt = 0, gaps = [];
     function frame(_, metadata) {
       frames++;
       if (!activeV.seeking) {
         presented = metadata.mediaTime;
         presentedAt = performance.now();
+        const heard = soundTime();
+        if (heard!==null) {
+          const gap = heard-presented;
+          gaps.push(gap-clipDur()*Math.round(gap/clipDur()));
+        }
       }
       activeV.requestVideoFrameCallback(frame);
     }
@@ -169,14 +176,15 @@
         }
       }
       await report('meter','');
-      frames = draws = 0;
+      frames = draws = 0; gaps = [];
       const start = performance.now();
       await wait(1000);
       const elapsed = (performance.now()-start)/1000;
       const t = playhead, mediaTime = activeV.currentTime, isPlaying = playing, isPaused = activeV.paused;
       const fps = frames/elapsed, paints = draws/elapsed;
       const levels = await report('meter','');
-      await report('log', name+' t='+t.toFixed(2)+' startup='+Math.round(startup)+' ms fps='+fps.toFixed(1)+' draws/s='+paints.toFixed(1)
+      const settled = gaps.slice(-10).sort((a,b)=>a-b), sync = settled.length ? settled[settled.length>>1] : null;
+      await report('log', name+' sync='+(sync===null ? 'none' : Math.round(sync*1000)+' ms')+' t='+t.toFixed(2)+' startup='+Math.round(startup)+' ms fps='+fps.toFixed(1)+' draws/s='+paints.toFixed(1)
         +' tone blocks (500/1000 Hz)='+levels[0]+'/'+levels[1]+' clicks='+levels[2]+' dropouts='+levels[3]+' distorted='+levels[4]);
       const expected = tone===null ? from : from + settleMs/1000 + elapsed;
       const failures=[];
@@ -187,6 +195,7 @@
         return;
       }
       if(!(isPlaying && !isPaused && Math.abs(t-mediaTime)<0.12))failures.push(name+': clock drift (playhead='+t.toFixed(3)+', mediaTime='+mediaTime.toFixed(3)+')');
+      if(!(sync!==null && Math.abs(sync)<.06))failures.push(name+': picture out of sync with sound ('+sync+' s)');
       if(!(fps>=25 && paints>=25))failures.push(name+': video stalled or choppy');
       if(!(levels[tone]>=60 && levels[1-tone]<10))failures.push(name+': missing or wrong audio');
       if(levels[2]>0)failures.push(name+': audio pops/clicks ('+levels[2]+')');
@@ -211,23 +220,81 @@
     for (let i=0; i<=20; i++) drag('pointermove', 1+i/8);
     await measure('seek',1,3.5,()=>drag('pointerup', 3.5));
     // Click-seek on the ruler while playing must stay in the live session without popping.
-    const clickLatency = await getAudioLatency();
+    const marker = () => ($('#tlPlayhead').getBoundingClientRect().left-rect.left)*6/rect.width;
+    for(const [target,hold,tone] of [[1.2,100,0],[3.5,0,1]]){
+      const clickLatency = await getAudioLatency();
+      // The old picture is split or red. The destination is solid red or blue.
+      // Check the rendered preview itself, independent of the playhead and video clock.
+      const preview = $('#footage'), oldDraw = ctx.drawImage;
+      let pictureMs = -1, pressed = Infinity;
+      ctx.drawImage = (...args) => {
+        oldDraw(...args);
+        if(!Number.isFinite(pressed) || pictureMs>=0 || args[0]!==activeV || activeV.seeking ||
+           Math.abs(activeV.currentTime-target)>.45)return;
+        const row=ctx.getImageData(0,preview.height*(tone===0 ? .65 : .25),preview.width,1).data;
+        let matches=0;
+        for(let i=0;i<row.length;i+=4)if(row[i+tone*2]>180 && row[i+2-tone*2]<80)matches++;
+        if(matches>preview.width*.72)pictureMs=Math.round(performance.now()-pressed);
+      };
+      await report('meter','');
+      pressed=performance.now();
+      drag('pointerdown', target);
+      // A real click spans several animation ticks. The old media clock must
+      // not pull the visible marker back before the user releases the mouse.
+      if(hold)await wait(hold);
+      const held = marker();
+      const clickCmd = performance.now();
+      presented = -1;
+      presentedAt = 0;
+      drag('pointerup', target);
+      check(Math.abs(held-target)<.02 && Math.abs(playhead-target)<.02,
+        'rulerClick: lost click target '+target+'s (marker='+held.toFixed(3)+', release='+playhead.toFixed(3)+')');
+      const clickBudget = 700 + clickLatency;
+      const clickDeadline = clickCmd + clickBudget;
+      while (!(presented>target && presented<target+1.3) && performance.now()<clickDeadline) await wait(5);
+      const clickStartup = presented>target && presented<target+1.3 ? Math.max(0, presentedAt - clickCmd) : performance.now() - clickCmd;
+      check(presented>target && presented<target+1.3 && presentedAt<=clickDeadline,
+        'rulerClick: slow start (startup='+Math.round(clickStartup)+' ms, budget='+clickBudget+' ms, presented='+presented.toFixed(3)+')');
+      let audioMs=-1;
+      while(performance.now()<pressed+700+clickLatency){
+        audioMs=(await report('onsets',''))[tone];
+        if(audioMs>=0 && pictureMs>=0)break;
+        await wait(10)
+      }
+      ctx.drawImage=oldDraw;
+      const motionMs=Math.round(clickStartup+clickCmd-pressed);
+      const response='hold='+hold+' ms preview='+pictureMs+' ms motion='+motionMs+' ms audio='+audioMs+' ms device='+clickLatency+' ms';
+      await report('log','rulerClick '+response);
+      check(pictureMs>=0 && pictureMs<=100 && motionMs<=180+clickLatency && audioMs>=0 && audioMs<=100,
+        'rulerClick: delayed response '+response);
+      const transition = await report('meter','');
+      await report('log','rulerClick hold='+hold+' ms transition startup='+Math.round(clickStartup)+' ms clicks='+transition[2]);
+      check(transition[2]===0,'rulerClick: audio pops/clicks during click-seek ('+transition[2]+')');
+      await measure('rulerClick',tone,playhead);
+      check(Math.abs(marker()-activeV.currentTime)<.12,'rulerClick: visible marker out of sync');
+    }
+    // One stray sample at the start or end of a fade pops only on some clicks.
     await report('meter','');
-    const clickCmd = performance.now();
-    presented = -1;
-    presentedAt = 0;
-    drag('pointerdown', 1.2);
-    drag('pointerup', 1.2);
-    const clickBudget = 700 + clickLatency;
-    const clickDeadline = clickCmd + clickBudget;
-    while (!(presented>1.2 && presented<2.5) && performance.now()<clickDeadline) await wait(5);
-    const clickStartup = presented>1.2 && presented<2.5 ? Math.max(0, presentedAt - clickCmd) : performance.now() - clickCmd;
-    check(presented>1.2 && presented<2.5 && presentedAt<=clickDeadline,
-      'rulerClick: slow start (startup='+Math.round(clickStartup)+' ms, budget='+clickBudget+' ms, presented='+presented.toFixed(3)+')');
-    const transition = await report('meter','');
-    await report('log','rulerClick transition startup='+Math.round(clickStartup)+' ms clicks='+transition[2]);
-    check(transition[2]===0,'rulerClick: audio pops/clicks during click-seek ('+transition[2]+')');
-    await measure('rulerClick',0,playhead);
+    for (let k=0; k<60; k++) {
+      playFrom(k%2 ? .3+(k%9)*.1003 : 3.3+(k%7)*.1007);
+      await wait(50+(k*37)%60);
+    }
+    const rapid = await report('meter','');
+    await report('log','rapid clicks pops='+rapid[2]);
+    check(rapid[0]+rapid[1]>200, 'rapidClicks: missing audio');
+    check(rapid[2]===0, 'rapidClicks: audio pops ('+rapid[2]+')');
+    // WebKit can jump 100-230 ms by itself on resume. Force that offset both ways.
+    for (const jump of [.23,-.23]) {
+      playFrom(1);
+      await wait(700 + await getAudioLatency());
+      voice.from += jump;
+      await wait(700);
+      gaps = [];
+      await wait(400);
+      const middle = gaps.sort((a,b)=>a-b)[gaps.length>>1];
+      await report('log','forced offset '+jump*1000+' ms, after 700 ms: '+Math.round(middle*1000)+' ms');
+      check(gaps.length>5 && Math.abs(middle)<.06, 'resync: picture still off by '+middle+' s');
+    }
     seekTo(5.5);
     for (let i=0; i<80 && playhead>1; i++) await wait(20);
     check(playhead<0.5 && playing, 'loop did not return to start');

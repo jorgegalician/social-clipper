@@ -316,6 +316,37 @@ assert.equal(api.edits().groups[0].text, originalText);
 await api.load('load', 'tlB');
 assert.ok(undo.disabled && redo.disabled);
 
+// Drive the preview handles, including the fixed opposite corner, history and draft coordinates.
+const caption = documentStub.querySelector('#captionBox');
+function dragCaption(target, dx, dy) {
+  const pointer = {button:0, pointerId:3, target, clientX:0, clientY:0, preventDefault(){}, stopPropagation(){}};
+  caption.onpointerdown(pointer);
+  caption.onpointermove({...pointer,clientX:dx*600,clientY:dy*100});
+  caption.onlostpointercapture();
+}
+dragCaption(caption.children.at(-1),-.42,-.08);
+const resized = plain(api.edits().captionBox);
+assert.ok(Math.abs(resized.w-.5)<1e-6 && Math.abs(resized.h-.12)<1e-6);
+assert.ok(Math.abs(resized.x-resized.w/2-.04)<1e-6 && Math.abs(resized.y-resized.h/2-.55)<1e-6);
+dragCaption(caption,.22,-.52);
+const moved = plain(api.edits());
+assert.equal(moved.captionBox.x,.5);
+assert.ok(Math.abs(moved.captionBox.y-.09)<1e-6);
+undo.onclick();
+assert.deepEqual(plain(api.edits().captionBox),resized);
+redo.onclick();
+assert.deepEqual(plain(api.edits().captionBox),moved.captionBox);
+loadExtra = {saved:moved};
+await api.load('load','tlB');
+assert.deepEqual(plain(api.edits().captionBox),moved.captionBox);
+dragCaption(caption,1,1);
+const edge = api.edits().captionBox;
+assert.equal(edge.x+edge.w/2,1);
+assert.equal(edge.y+edge.h/2,1);
+loadExtra = {};
+await api.load('load','tlB');
+assert.equal(api.edits().captionBox,null);
+
 for (const [saved,fit,platform] of [[undefined,false,'reels'],[{v:3},false,'reels'],
   [{fitCaptions:false,platform:'tiktok'},false,'tiktok'],[{fitCaptions:true,platform:'unknown'},false,'reels']]) {
   api.restoreFit(saved);
@@ -857,7 +888,8 @@ assert.equal(statusText(), api.STRINGS.en.cancelForced);
 
 // Test T: all interface text is used and exists in both languages.
 const strings = scriptSrc.slice(scriptSrc.indexOf('const STRINGS={'), scriptSrc.indexOf('\n};\n', scriptSrc.indexOf('const STRINGS={')));
-const code = scriptSrc.replace(strings, '');
+const code = scriptSrc.replace(strings, '') + [...html.matchAll(/data-style-label="([^"]+)"/g)].map(m=>m[0]).join('');
+for (const [,key] of html.matchAll(/data-style-label="([^"]+)"/g)) assert.ok(key in api.STRINGS.en, key);
 const { en, es } = api.STRINGS;
 const stale = [...new Set([...Object.keys(en), ...Object.keys(es)])]
   .filter(k => !(k in en) || !(k in es) || !new RegExp(`['"\`]${k}['"\`]`).test(code));

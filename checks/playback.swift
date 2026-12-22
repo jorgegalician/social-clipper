@@ -3,49 +3,6 @@ import CoreAudio
 import WebKit
 import ScreenCaptureKit
 
-func defaultOutputLatencyMs() -> Int {
-    var devID = AudioDeviceID(0)
-    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-    var addr = AudioObjectPropertyAddress(
-        mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain
-    )
-    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &devID) == noErr,
-          devID != kAudioObjectUnknown else { return 0 }
-    var rate: Double = 0
-    size = UInt32(MemoryLayout<Double>.size)
-    addr = AudioObjectPropertyAddress(
-        mSelector: kAudioDevicePropertyNominalSampleRate,
-        mScope: kAudioObjectPropertyScopeOutput,
-        mElement: kAudioObjectPropertyElementMain
-    )
-    guard AudioObjectGetPropertyData(devID, &addr, 0, nil, &size, &rate) == noErr, rate > 0 else { return 0 }
-    func u32(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> UInt32 {
-        var value: UInt32 = 0
-        var s = UInt32(MemoryLayout<UInt32>.size)
-        var a = AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: kAudioObjectPropertyElementMain)
-        return AudioObjectGetPropertyData(obj, &a, 0, nil, &s, &value) == noErr ? value : 0
-    }
-    let devLat = u32(devID, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput)
-    let safety = u32(devID, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeOutput)
-    let buffer = u32(devID, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeOutput)
-    var streamsSize: UInt32 = 0
-    var streamsAddr = AudioObjectPropertyAddress(
-        mSelector: kAudioDevicePropertyStreams,
-        mScope: kAudioObjectPropertyScopeOutput,
-        mElement: kAudioObjectPropertyElementMain
-    )
-    var streamLat: UInt32 = 0
-    if AudioObjectGetPropertyDataSize(devID, &streamsAddr, 0, nil, &streamsSize) == noErr, streamsSize > 0 {
-        var streams = [AudioStreamID](repeating: 0, count: Int(streamsSize) / MemoryLayout<AudioStreamID>.size)
-        if AudioObjectGetPropertyData(devID, &streamsAddr, 0, nil, &streamsSize, &streams) == noErr {
-            streamLat = streams.map { u32($0, kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal) }.max() ?? 0
-        }
-    }
-    return Int((Double(devLat + streamLat + safety + buffer) / rate * 1000).rounded())
-}
-
 func fail(_ reason: String) -> Never {
     fputs("FAIL playback: \(reason)\n", stderr)
     exit(1)
@@ -60,6 +17,8 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
     var audioReady = false
     var audioReadyWaiter: CheckedContinuation<Void, Never>?
     var low = 0, high = 0, clicks = 0, dropouts = 0, distorted = 0
+    var meterStart = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+    var firstToneMs = [-1, -1]
     var seenTone = false, inGap = false, toneBlocks = 0
     var prevSample: Float = 0
     var hasPrev = false
@@ -81,7 +40,8 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
             audioReadyWaiter = nil
             waiter?.resume()
         }
-        for sample in block {
+        let pts = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
+        for (offset, sample) in block.enumerated() {
             // A 0.035-peak 1000 Hz sine at 48 kHz has max step 0.0046; >0.015 catches pops/clicks.
             if hasPrev && abs(sample - prevSample) > 0.015 { clicks += 1 }
             prevSample = sample
@@ -96,6 +56,13 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
                 if amp500 > threshold { low += 1 }
                 if amp1000 > threshold { high += 1 }
                 if active {
+                    let tone = amp500 > amp1000 ? 0 : 1
+                    if firstToneMs[tone] < 0 {
+                        // ScreenCaptureKit can deliver buffers tens of milliseconds late.
+                        // Use the time of the last sample confirming the new tone.
+                        let elapsed = pts + Double(offset)/format.mSampleRate - meterStart
+                        if elapsed >= 0 { firstToneMs[tone] = Int((elapsed*1000).rounded()) }
+                    }
                     if inGap { dropouts += 1; inGap = false }
                     seenTone = true
                     toneBlocks += 1
@@ -127,9 +94,12 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         switch body["action"] as? String {
         case "phase": reply(CommandLine.arguments[2],nil)
         case "latency": reply(defaultOutputLatencyMs(),nil)
+        case "onsets": reply(firstToneMs,nil)
         case "meter":
             guard capture != nil else { fail("audio meter requested without capture") }
             reply([low,high,clicks,dropouts,distorted],nil)
+            meterStart = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+            firstToneMs = [-1, -1]
             low = 0; high = 0; clicks = 0; dropouts = 0; distorted = 0
             seenTone = false; inGap = false; toneBlocks = 0; hasPrev = false
             samples.removeAll(keepingCapacity: true)
@@ -164,6 +134,7 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         )
         let cfg = WKWebViewConfiguration()
         cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.setURLSchemeHandler(PreviewSound(), forURLScheme: PreviewSound.scheme)
         cfg.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "studio")
         let script = try ["editor", "playback"].map {
             try String(contentsOfFile: "checks/\($0).js", encoding: .utf8)
@@ -234,8 +205,9 @@ func fixtureBridge(_ action: String, _ args: Dict) throws -> Dict {
     case "fileOnly":
         // Swift removes this overlay once the export returns.
         guard let movie = args["movie"] as? String else { fail("missing overlay") }
-        try json(args).write(to: root.appendingPathComponent("file.json"), options: .atomic)
-        try fm.copyItem(atPath: movie, toPath: root.appendingPathComponent("band.mov").path)
+        let band = args["captionBand"] as? Bool == true
+        try json(args).write(to: root.appendingPathComponent(band ? "file.json" : "custom.json"), options: .atomic)
+        try fm.copyItem(atPath: movie, toPath: root.appendingPathComponent(band ? "band.mov" : "custom.mov").path)
         return ["file":"/tmp/Verified.mp4","name":"Verified.mp4"]
     default: throw Failure("Unexpected bridge call: \(action)")
     }

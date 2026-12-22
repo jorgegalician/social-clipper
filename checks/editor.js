@@ -227,6 +227,7 @@ async function verifyEditor(check, wait, report) {
   $('#looks').click();
   check(!$('.options').hidden,'caption options visible on Styles tab');
   await jump(.4,'left');
+  await verifyCaptionEditing(check);
   verifyStyles(check);
   if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
     const thumb=$('#gallery canvas'), tctx=thumb.getContext('2d');
@@ -254,6 +255,44 @@ async function verifyEditor(check, wait, report) {
   field('#personName1','Guest');
   await wait(500); // allow the 250 ms autosave to run before terminating this host
   check(!saveTimer && !$('#status').classList.contains('error'),'autosave');
+}
+
+async function verifyCaptionEditing(check){
+  check($('#stylePanel').hidden && !captionBox.hidden,'one-click styles by default');
+  $('#editStyle').click();
+  check(!$('#stylePanel').hidden && $('#gallery').hidden,'optional style editor');
+  field('#styleFont','Georgia');field('#styleAlign','right');field('#styleCase','upper');field('#color','#12abcd');
+  await $('#saveStyle').onclick();
+  const saved=(await send('getConfig')).styleDefaults[0];
+  check(saved.font==='Georgia' && saved.align==='right' && saved.letterCase==='upper' && saved.color==='#12abcd','per-style default on disk');
+  $('#backStyles').click();$('#gallery').children[1].click();
+  check(!currentLook().font && currentLook().color===styles[1][3],'style defaults isolated');
+  $('#gallery').children[0].click();
+  check(currentLook().font==='Georgia' && currentLook().color==='#12abcd','reuse saved appearance');
+  $('#editStyle').click();await $('#restoreStyle').onclick();
+  check(!(await send('getConfig')).styleDefaults[0] && !currentLook().font && currentLook().color===styles[0][3],'factory style restored');
+  $('#backStyles').click();
+  const original=groups[0].text;
+  groups[0].text='Make every moment count';
+  placeCaption({x:.25,y:.1,w:.4,h:.1});
+  const w=d.w,h=d.h,ctx=screenCanvas.getContext('2d');
+  check(screenCanvas.height===h && $('#pos').value==='custom','full preview for free placement');
+  for(const [i,[name]] of styles.entries()){
+    draw(screenCanvas,.4,i);
+    const data=ctx.getImageData(0,0,w,h).data;
+    let visible=0;
+    for(let n=3;n<data.length;n+=4)if(data[n]>40){
+      const x=(n>>2)%w,y=Math.floor(n/4/w);
+      if(x<w*.05-1||x>w*.45+1||y<h*.05-1||y>h*.15+1)throw Error(name+' outside custom box');
+      visible++
+    }
+    check(visible>100,name+' missing from custom box')
+  }
+  groups[0].text=original;
+  captionBox.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
+  check(Math.abs(customBox.x-.25-1/w)<1e-6,'one pixel keyboard nudge');
+  captionBox.ondblclick();
+  check(!customBox && screenCanvas.height===h/2,'reset caption placement');
 }
 
 function verifyStyles(check) {
@@ -372,7 +411,7 @@ async function verifyKeyboard(check, wait) {
   check(shots[1][0]===54,'arrows move a cut back');
   await wait(300);
   const count=shots.length,color=$('#color');
-  $('#looks').click();color.focus();
+  $('#looks').click();$('#editStyle').click();color.focus();
   check(document.activeElement===color,'color focus');
   press(color,'Backspace');
   check(shots.length===count,'Backspace on a control removed a shot');
@@ -445,6 +484,10 @@ async function verifyRestored(check, wait, report) {
   for(let i=0;i<1200 && busy;i++)await wait(50);
   check(!busy && $('#status').textContent.includes('Verified.mp4') && !$('#reveal').hidden,'video only: '+$('#status').textContent);
   await report('log','PASS video-only overlay');
+  placeCaption({x:.3,y:.1,w:.5,h:.16});
+  await apply(false,true);
+  check($('#status').textContent.includes('Verified.mp4'),'custom box export: '+$('#status').textContent);
+  field('#pos','.42');
 }
 
 async function verifyGroup(check, wait, restored) {

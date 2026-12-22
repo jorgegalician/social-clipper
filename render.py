@@ -267,11 +267,13 @@ def local_export(meta, cuts, movie, options, tr=lambda s:s, progress=lambda frac
         # demand so a long clip never queues full-resolution frames in memory.
         cmd = ffmpeg + ['-f','rawvideo','-pixel_format','yuv444p10le','-video_size',f'{w}x{h}',
                         '-framerate',cadence,'-i','pipe:0','-ss',str(offset),'-i',source]
-        if movie and options.get('captionBand'):
-            # Lossless RGB strip covering only the middle half of the frame.
+        if movie and 'captionBand' in options:
+            # Both local overlay sizes use RGB QTRLE, unlike Resolve's YUV ProRes.
+            band = options['captionBand']
+            overlay = f'overlay=0:{h//4}' if band else 'overlay=0:0'
             cmd += ['-i',str(movie),'-filter_complex',
-                    f'[0:v]{REC709}[bg];[2:v]scale={w}:{h//2}:out_color_matrix=bt709:out_range=tv,format=yuva444p10le,{REC709}[fg];'
-                    f'[bg][fg]overlay=0:{h//4}:format=auto,{REC709}[out]','-map','[out]']
+                    f'[0:v]{REC709}[bg];[2:v]scale={w}:{h//2 if band else h}:out_color_matrix=bt709:out_range=tv,format=yuva444p10le,{REC709}[fg];'
+                    f'[bg][fg]{overlay}:format=auto,{REC709}[out]','-map','[out]']
         elif movie:
             cmd += ['-i',str(movie),'-filter_complex',
                     f'[0:v]{REC709}[bg];[2:v]scale={w}:{h},{REC709}[fg];[bg][fg]overlay=format=auto,{REC709}[out]','-map','[out]']
