@@ -251,6 +251,12 @@ func verifyHost() throws {
     let listed = rebuildableFiles(excluding: "probe-open").filter { $0.path.contains("/probe-") }
     check(Set(listed.map(\.lastPathComponent)) == Set(drop) && listed.allSatisfy { $0.path.contains("/probe-old/") }, "rebuildable files \(listed)")
     for key in ["probe-old", "probe-open"] { try fm.removeItem(at: drafts.appendingPathComponent(key)) }
+    let store = root.appendingPathComponent("Ranges")
+    try fm.createDirectory(at: store, withIntermediateDirectories: true)
+    for name in ["Range-old.mov", "Range-open.mov", "Range-old.mov.json"] { try Data("x".utf8).write(to: store.appendingPathComponent(name)) }
+    let ranges = rebuildableFiles(excluding: nil, range: "Range-open.mov").filter { $0.path.contains("/Ranges/") }
+    check(ranges.map(\.lastPathComponent) == ["Range-old.mov"], "unused range renders \(ranges)")
+    try fm.removeItem(at: store)
     // Cancelling before start, and a helper stuck in a call that ignores the request
     let bash = URL(fileURLWithPath: "/bin/bash")
     jobs.cancel(op: "early")

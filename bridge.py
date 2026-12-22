@@ -22,12 +22,15 @@ ES={
     'Resolve could not store the editable Reel data.':'Resolve no pudo guardar los datos editables del Reel.',
     'In Resolve, click the timeline. Press I at the start and O at the end, then click Load I/O.':'En Resolve, haz clic en la línea de tiempo. Pulsa I al principio y O al final, y luego pulsa Cargar I/O.',
     'Set the Out point after the In point.':'Coloca el punto de salida (O) después del punto de entrada (I).',
-    'Set I and O inside one continuous camera shot and click Load I/O.':'Marca I y O dentro de un único plano continuo y pulsa Cargar I/O.',
-    'Keep both marks inside one continuous camera clip.':'Mantén ambas marcas dentro de un único clip continuo.',
     'Choose a video file with embedded audio.':'Elige un archivo de vídeo con audio integrado.',
     render.MEDIA_ERROR:'No se pudo procesar el vídeo. Revisa el archivo original y el espacio libre en disco.',
+    'There is no enabled video between I and O. Check the marks and the video tracks in Resolve.':'No hay vídeo activo entre I y O. Revisa las marcas y las pistas de vídeo en Resolve.',
+    'This timeline has several clips. Press I at the start and O at the end, then click Load I/O.':'Esta línea de tiempo tiene varios clips. Pulsa I al principio y O al final, y luego pulsa Cargar I/O.',
+    'Disable the Social Clipper tracks between I and O, then click Load I/O.':'Desactiva las pistas de Social Clipper entre I y O y pulsa Cargar I/O.',
+    'Resolve could not prepare the marked section. Check free disk space. ':'Resolve no pudo preparar el tramo marcado. Comprueba el espacio libre en disco. ',
     'Resolve could not locate the original file.':'Resolve no pudo encontrar el archivo original.',
-    'Use a normal-speed clip.':'Usa un clip a velocidad normal.',
+    'Resolve could not start preparing the marked section. Close any render window in Resolve and try again.':'Resolve no pudo empezar a preparar el tramo marcado. Cierra cualquier ventana de render en Resolve e inténtalo de nuevo.',
+    'Could not import the marked section.':'No se pudo importar el tramo marcado.',
     'Open a vertical Reel or mark an episode section with I and O.':'Abre un Reel vertical o marca un tramo del episodio con I y O.',
     'Could not create an analysis bin.':'No se pudo crear la carpeta de análisis.',
     'Could not open analysis bin.':'No se pudo abrir la carpeta de análisis.',
@@ -185,7 +188,36 @@ def original_framing(clip,w,h,sw,sh):
     if abs(x-clamp_center(x,w,h,sw,sh,zoom))>1e-3 or abs(y-clamp_crop_y(y,zoom))>1e-3:return None
     return [max(0,min(1,x)),zoom,max(0,min(1,y))]
 
-def describe(marked=None):
+def direct_source(v,left,right,fps):
+    """Return the start frame and rate when one camera file covers the range, else None."""
+    media=v.GetMediaPoolItem()
+    if not media or not v.GetStart()<=left<right<=v.GetEnd():return None
+    path=media.GetClipProperty('File Path')
+    if not path:return None  # Compound, multicam and Fusion clips have no file.
+    require(Path(path).is_file(),'Resolve could not locate the original file.')
+    try:sfps=parse_fps(media.GetClipProperty('FPS'))
+    except ValueError:return None
+    if abs((v.GetSourceEndFrame()-v.GetSourceStartFrame())/sfps-v.GetDuration()/fps)>=.16:return None
+    return round(v.GetSourceStartFrame()+(left-v.GetStart())*sfps/fps),sfps
+
+def range_layout(left,right,fps,w,h):
+    """Identify the edit between the marks, to notice changes before saving."""
+    rows=[left,right,fps,w,h]
+    for kind in ('video','audio'):
+        for i in range(1,t.GetTrackCount(kind)+1):
+            if not t.GetIsTrackEnabled(kind,i):continue
+            for x in t.GetItemListInTrack(kind,i):
+                if x.GetClipEnabled() and x.GetStart()<right and x.GetEnd()>left:
+                    media=x.GetMediaPoolItem()
+                    rows.append([kind,i,x.GetName(),x.GetStart(),x.GetEnd(),x.GetSourceStartFrame(),
+                                 media.GetUniqueId() if media else None])
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:20]
+
+def describe(marked=None,prepared=None):
+    """Describe the clip to edit. Several clips are rendered to one file on load.
+
+    prepared is the range from an earlier load. It is reused, never rendered again.
+    """
     global source
     fps=parse_fps(t.GetSetting('timelineFrameRate'))
     raw_marks=t.GetMarkInOut()
@@ -199,35 +231,48 @@ def describe(marked=None):
         left=t.GetStartFrame()+marks['in']
         right=t.GetStartFrame()+marks['out']+1
         require(right>left,'Set the Out point after the In point.')
-    clips=[]
-    generated=False
+    clips,framed,overlaid=[],False,False
     for i in range(1,t.GetTrackCount('video')+1):
         if not t.GetIsTrackEnabled('video',i): continue
-        if t.GetTrackName('video',i) in FRAMING_TRACKS: generated=True
-        if t.GetTrackName('video',i) in CAPTION_TRACKS+FRAMING_TRACKS: continue
-        for x in t.GetItemListInTrack('video',i):
-            if x.GetClipEnabled() and (not marked or x.GetStart()<right and x.GetEnd()>left):clips.append(x)
-    require(len(clips)==1,'Set I and O inside one continuous camera shot and click Load I/O.')
+        name=t.GetTrackName('video',i)
+        if name in FRAMING_TRACKS: framed=True
+        found=[x for x in t.GetItemListInTrack('video',i)
+               if x.GetClipEnabled() and (not marked or x.GetStart()<right and x.GetEnd()>left)]
+        if name in CAPTION_TRACKS+FRAMING_TRACKS: overlaid=overlaid or bool(found)
+        else: clips+=found
+    require(clips,'There is no enabled video between I and O. Check the marks and the video tracks in Resolve.')
     v=clips[0]
     if not marked:left,right=v.GetStart(),v.GetEnd()
-    require(v.GetStart()<=left<right<=v.GetEnd(),'Keep both marks inside one continuous camera clip.')
-    source=v.GetMediaPoolItem()
-    require(source,'Choose a video file with embedded audio.')
-    path=source.GetClipProperty('File Path')
-    require(path and Path(path).is_file(),'Resolve could not locate the original file.')
     frames=int(right-left)
     require(frames>0,'Set the Out point after the In point.')
-    sfps=parse_fps(source.GetClipProperty('FPS'))
-    require(abs((v.GetSourceEndFrame()-v.GetSourceStartFrame())/sfps-v.GetDuration()/fps)<.16,'Use a normal-speed clip.')
-    start=round(v.GetSourceStartFrame()+(left-v.GetStart())*sfps/fps)
+    direct=direct_source(v,left,right,fps) if len(clips)==1 else None
+    flat=None
+    if direct:
+        source=v.GetMediaPoolItem()
+        path,size=source.GetClipProperty('File Path'),source_dimensions(source)
+        start,sfps=direct
+    else:
+        require(marked,'This timeline has several clips. Press I at the start and O at the end, then click Load I/O.')
+        # The render includes every enabled track, so old captions would be burned in.
+        require(not overlaid,'Disable the Social Clipper tracks between I and O, then click Load I/O.')
+        source=None
+        layout=range_layout(left,right,fps,w,h)
+        if prepared is not None:
+            file=render.range_path(ROOT,prepared.get('file')) if prepared.get('layout')==layout else None
+            require(file,'Your timeline or marks changed. Reload the clip before applying.')
+        else:file=render.render_range(sys.modules[__name__],frames,fps,w,h)
+        path,size,start,sfps=str(file),(w,h),0,fps
+        edges={int(edge-left) for x in clips if x.GetMediaPoolItem() for edge in (x.GetStart(),x.GetEnd())}
+        flat=dict(file=file.name,layout=layout,edits=sorted(e for e in edges if 0<e<frames))
     if marked:w,h=1080,1920
     require(h>w and w<=2160,'Open a vertical Reel or mark an episode section with I and O.')
-    fingerprint=[path,os.stat(path).st_mtime_ns,start,frames,fps,sfps]
+    # A range file is named after its contents. Its folder and date can change.
+    ranged=render.RANGE_NAME.fullmatch(Path(path).name)
+    fingerprint=[*([ranged.group(),0] if ranged else [path,os.stat(path).st_mtime_ns]),start,frames,fps,sfps]
     key=hashlib.sha256(json.dumps(fingerprint).encode()).hexdigest()[:20]
-    sw,sh=source_dimensions(source)
     return dict(id=identify(),name=t.GetName(),key=key,path=path,offset=float(start/render.exact_rate(sfps)),frames=frames,fps=fps,
-                panelScale=panel_scale(w,h,sw,sh),
-                framing=None if marked or generated else original_framing(v,w,h,sw,sh),
+                panelScale=panel_scale(w,h,*size),size=size,range=flat,
+                framing=None if marked or framed else original_framing(v,w,h,*size),
                 w=w,h=h,pan=0 if marked else v.GetProperty('Pan') or 0,record=int(left),marked=marked,
                 start=start,sfps=sfps,relative=int(left-t.GetStartFrame()))
 
@@ -421,7 +466,7 @@ def track(new,label):
     return n
 
 def current(d):
-    cur=describe(d['marked'])
+    cur=describe(d['marked'],d.get('range') or {})
     require(all(cur[k]==d[k] for k in ('id','key','record','w','h')),'Your timeline or marks changed. Reload the clip before applying.')
     return cur
 
@@ -440,7 +485,7 @@ def validate_edits(d):
     require(isinstance(shots,list) and all(valid_cut(s) for s in shots),'Review your framing cuts.')
     bounds=[s[0] for s in shots]+[cur['frames']]
     require(not shots or (bounds[0]==0 and all(a<b for a,b in zip(bounds,bounds[1:]))),'Review your framing cuts.')
-    sw,sh=source_dimensions(source)
+    sw,sh=cur['size']
     movie=Path(d['movie']).resolve() if d.get('movie') else None
     require(not movie or movie.parent==ROOT.resolve() and movie.is_file() and movie.suffix=='.mov','Missing overlay.')
     return cur,shots,bounds,sw,sh,movie
@@ -459,7 +504,20 @@ def unique_timeline_name(raw):
         if candidate not in existing:return candidate
     raise ValueError(tr('Choose another filename.'))
 
+def import_range(cur):
+    """Keep a rendered range beside the captions and add it to the media pool.
+
+    Resolve returns the existing item if another Reel already uses this file, so
+    never delete it when a save fails.
+    """
+    path=ROOT/cur['range']['file']
+    if Path(cur['path'])!=path:os.replace(cur['path'],path)
+    items=pool.ImportMedia([str(path)])
+    require(items,'Could not import the marked section.')
+    return items[0]
+
 def apply(d):
+    global source
     cur,shots,bounds,sw,sh,movie=validate_edits(d)
     name=unique_timeline_name(d.get('timelineName'))
     orig_timeline=t
@@ -470,6 +528,7 @@ def apply(d):
     try:
         require(p.SetCurrentTimeline(new),'Could not create a new timeline.')
         ratio=cur['sfps']/cur['fps']
+        if cur['range']:source=import_range(cur)
         if cur['marked']:
             require(new.SetSettings(dict(useCustomSettings='1',timelineResolutionWidth='1080',timelineResolutionHeight='1920',
                                         timelineOutputResMatchTimelineRes='1')),

@@ -73,6 +73,40 @@ def _layouts(rows, rate):
     return layouts
 
 
+def _same_seats(a, b):
+    return len(a) == len(b) and all(abs(x-y) < .09 for x,y in zip(a, b))
+
+
+def _seating(rows):
+    """Return the usual face positions and sizes in one camera shot."""
+    counts = [len(row) for row in rows if row]
+    if not counts:
+        return [], []
+    usual = max(set(counts), key=lambda n: (counts.count(n), n))
+    seats = list(zip(*(sorted(row) for row in rows if len(row) == usual)))
+    return [median(f[0] for f in seat) for seat in seats], [median(f[3] for f in seat) for seat in seats]
+
+
+def _edit_layouts(rows, edits, fps, rate):
+    """Find the seating of each angle in a timeline edit. The cuts are known."""
+    ticks = [0] + [t for t in (round(e * rate / fps) for e in edits) if 0 < t < len(rows)]
+    ticks = sorted(set(ticks))
+    angles = [_seating(rows[a:b]) for a,b in zip(ticks, ticks[1:]+[len(rows)])]
+    layouts = []
+    for start, (xs, sizes) in zip(ticks, angles):
+        for others, other_sizes in angles:
+            # The same wide shot with someone turned away. A close-up has a larger face.
+            if len(others) > len(xs) > 0 and all(any(
+                    abs(x-y) < .09 and .75 < size/other < 1.33 for y,other in zip(others, other_sizes))
+                    for x,size in zip(xs, sizes)):
+                xs, sizes = others, other_sizes
+        # The editor needs two seats per view. Give one person both, and center shots without faces.
+        centers = xs*2 if len(xs) == 1 else xs or [.5, .5]
+        if not layouts or not _same_seats(layouts[-1][1], centers):
+            layouts.append((start, centers))
+    return layouts
+
+
 def _group_plan(rows, frames, fps, words, rate, audio, layouts):
     plans, shots, splits = [], [], []
     for j, (start, centers) in enumerate(layouts):
@@ -84,8 +118,13 @@ def _group_plan(rows, frames, fps, words, rate, audio, layouts):
         offset = start / rate
         local_words = [[a-offset,b-offset,t] for a,b,t,*_ in words
                        if b >= offset and a < stop/rate]
-        plan = detect(rows[start:stop], end-first, fps, local_words, rate,
-                      audio[start:stop] if audio else None, _positions=centers)
+        if centers[0] == centers[1]:
+            heights = [f[5] for row in rows[start:stop] for f in row if len(f) > 5]
+            plan = dict(centers=[round(x, 4) for x in centers], faceY=[round(median(heights), 4) if heights else .28]*2,
+                        shots=[[0, 0]], splitShots=[[0, 0]])
+        else:
+            plan = detect(rows[start:stop], end-first, fps, local_words, rate,
+                          audio[start:stop] if audio else None, _positions=centers)
         plans.append(dict(frame=first, centers=plan['centers'], faceY=plan['faceY']))
         for dest, key in ((shots,'shots'), (splits,'splitShots')):
             dest.extend([first+f,s] for f,s in plan[key] if first+f < end)
@@ -124,9 +163,12 @@ def _group_shots(seats, vis, frames, fps, rate, speech):
     return shots or [[0,0]]
 
 
-def detect(rows, frames, fps, words, sample_rate=10.0, audio=None, *, _positions=None):
+def detect(rows, frames, fps, words, sample_rate=10.0, audio=None, *, edits=(), _positions=None):
     legacy = _positions is None
     if legacy:
+        layouts = _edit_layouts(rows, edits, fps, sample_rate) if edits and rows else []
+        if len(layouts) > 1:
+            return _group_plan(rows, frames, fps, words, sample_rate, audio, layouts)
         layouts = _layouts(rows, sample_rate)
         if any(len(xs) > 2 for _,xs in layouts):
             return _group_plan(rows, frames, fps, words, sample_rate, audio, layouts)
@@ -563,6 +605,35 @@ def align_panel_cuts(plan, video, frames, fps):
             plan[key] = aligned
 
 
+def snap_to_edits(plan, edits, fps):
+    """Move framing changes onto known cuts in the footage.
+
+    Faces reveal a new camera angle up to a second late. Until then the old crop
+    would show the wrong part of the new shot.
+    """
+    def target(frame, before, after, floor):
+        near = [e for e in edits if frame-before*fps <= e <= frame+after*fps and e > floor]
+        return min(near, key=lambda e: abs(e-frame)) if near else frame
+
+    moved = {}
+    layouts = plan.get('layouts') or []
+    for previous, layout in zip(layouts, layouts[1:]):
+        old = layout['frame']
+        new = target(old, 1.0, .1, previous['frame'])
+        moved[old] = layout['frame'] = new
+    for key in ('shots', 'splitShots'):
+        shots = []
+        for frame, side in plan[key]:
+            if frame in moved:
+                frame = moved[frame]
+                # Drop suggestions for the old angle that fall after the cut.
+                shots = [s for s in shots if s[0] < frame]
+            elif shots:
+                frame = target(frame, .3, .3, shots[-1][0])
+            shots.append([frame, side])
+        plan[key] = shots
+
+
 def analyze(video, d):
     cache = video.with_name('motion-v3.json')
     parsed = None
@@ -581,6 +652,7 @@ def analyze(video, d):
         if not _valid_motion_cache(parsed):
             raise ValueError('Invalid motion analysis output.')
         _atomic_write_bytes(cache, raw)
+    edits = (d.get('range') or {}).get('edits') or []
     if isinstance(parsed, dict):
         plan = detect(
             parsed.get('faces', []),
@@ -589,8 +661,11 @@ def analyze(video, d):
             d['words'],
             sample_rate=float(parsed.get('rate', 15.0)),
             audio=parsed.get('audio'),
+            edits=edits,
         )
     else:
-        plan = detect(parsed, d['frames'], d['fps'], d['words'])
+        plan = detect(parsed, d['frames'], d['fps'], d['words'], edits=edits)
     align_panel_cuts(plan, video, d['frames'], d['fps'])
+    if edits:
+        snap_to_edits(plan, edits, d['fps'])
     return plan

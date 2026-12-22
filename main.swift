@@ -246,10 +246,13 @@ func requireSpace(_ needs: [(Volume?, Int64)]) throws {
 }
 
 /// Previews and analysis can be rebuilt. Transcripts, edits and caption movies are never listed.
-func rebuildableFiles(excluding key: String?) -> [URL] {
+func rebuildableFiles(excluding key: String?, range: String? = nil) -> [URL] {
+    // Rendered ranges move out of this folder when a Reel starts using them.
+    let ranges = ((try? fm.contentsOfDirectory(at: root.appendingPathComponent("Ranges"), includingPropertiesForKeys: [.fileSizeKey])) ?? [])
+        .filter { $0.pathExtension == "mov" && $0.lastPathComponent != range }
     let drafts = root.appendingPathComponent("Drafts")
     let folders = (try? fm.contentsOfDirectory(at: drafts, includingPropertiesForKeys: nil)) ?? []
-    return folders.filter { $0.lastPathComponent != key }.flatMap { folder in
+    return ranges + folders.filter { $0.lastPathComponent != key }.flatMap { folder in
         ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []).filter {
             let name = $0.lastPathComponent
             return name.hasPrefix(".preview")
@@ -578,7 +581,8 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
                 return true
             }
             if action == "storage" || action == "clearStorage" {
-                let files = rebuildableFiles(excluding: meta["key"] as? String)
+                let files = rebuildableFiles(excluding: meta["key"] as? String,
+                                             range: (meta["range"] as? Dict)?["file"] as? String)
                 if action == "clearStorage" { for file in files { try fm.removeItem(at: file) }; return 0 }
                 return files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
             }

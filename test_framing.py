@@ -1,6 +1,7 @@
 import json, os, tempfile, unittest
 from pathlib import Path
 from unittest import mock
+import framing
 from framing import align_panel_cuts, analyze, detect, panel_changes
 
 def samples(sides):
@@ -17,6 +18,41 @@ class FramingTests(unittest.TestCase):
                     align_panel_cuts(plan, 'preview', 96, 24)
                 self.assertEqual(plan['shots'], [[0,0],[expected,1]])
                 self.assertEqual(plan['splitShots'], [[0,0],[30,2],[60,1]])
+
+    def test_each_angle_of_a_timeline_edit_gets_its_own_seats(self):
+        face = lambda x, size=.1, lips=.02: [x, lips, .12, size, .1, .3]
+        wide = lambda n: [[face(.28, lips=.06 if i%2 else .02), face(.73)] for i in range(n)]
+        close = [[face(.62, .2)]]*45
+        words = [[0, 12, 'talk']]
+        plan = detect(wide(60)+close+[[]]*30+wide(45), 360, 30.0, words, 15, edits=[120, 210, 270])
+        self.assertEqual([(l['frame'], l['centers']) for l in plan['layouts']],
+                         [(0, [.28, .73]), (120, [.62, .62]), (210, [.5, .5]), (270, [.28, .73])])
+        for frame in (120, 210, 270): self.assertIn(frame, [s[0] for s in plan['shots']])
+
+        # Jump cuts within one wide shot keep one seating, also when someone turns away.
+        turned = [[face(.73)]]*45
+        plan = detect(wide(60)+turned+wide(45), 300, 30.0, words, 15, edits=[120, 210])
+        self.assertNotIn('layouts', plan)
+        # A close-up at a seat's position is still a close-up.
+        plan = detect(wide(60)+[[face(.73, .22)]]*45, 210, 30.0, words, 15, edits=[120])
+        self.assertEqual(plan['layouts'][1]['centers'], [.73, .73])
+        # Two different two-person shots are not averaged.
+        plan = detect(wide(60)+[[face(.4), face(.6)]]*60, 240, 30.0, words, 15, edits=[120])
+        self.assertEqual([l['centers'] for l in plan['layouts']], [[.28, .73], [.4, .6]])
+
+    def test_framing_changes_move_to_known_edit_points(self):
+        plan = dict(
+            layouts=[dict(frame=0, centers=[.3, .7]), dict(frame=430, centers=[.2, .4, .8]), dict(frame=700, centers=[.3, .7])],
+            shots=[[0, 0], [155, 1], [216, 0], [252, 1], [425, 0], [430, 0], [460, 1], [700, 0]],
+            splitShots=[[0, 0], [430, 2]])
+        framing.snap_to_edits(plan, [210, 420], 30.0)
+        self.assertEqual([l['frame'] for l in plan['layouts']], [0, 420, 700])  # No edit near 700.
+        self.assertEqual(plan['shots'], [[0, 0], [155, 1], [210, 0], [252, 1], [420, 0], [460, 1], [700, 0]])
+        self.assertEqual(plan['splitShots'], [[0, 0], [420, 2]])
+        # Two changes near one edit stay in order, and the opening shot never moves.
+        plan = dict(shots=[[0, 0], [28, 1], [33, 0]], splitShots=[[0, 0]])
+        framing.snap_to_edits(plan, [5, 30], 30.0)
+        self.assertEqual(plan['shots'], [[0, 0], [30, 1], [33, 0]])
 
     def test_panel_pass_is_cached_until_the_preview_changes(self):
         with tempfile.TemporaryDirectory() as folder:

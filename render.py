@@ -1,10 +1,11 @@
 """Local-only Resolve Quick Export and output verification."""
-import json,re,shutil,subprocess,threading,time,tempfile,os
+import array,json,re,shutil,subprocess,threading,time,tempfile,os
 from fractions import Fraction
 from pathlib import Path
 from media_tools import media_tool
 
 PRESETS={'h264':'H.264 Master','hevc':'H.265 Master','prores':'ProRes 422 HQ'}
+RANGE_NAME=re.compile(r'Range-[0-9a-f]{20}\.mov')
 DEFAULT_EXPORT_DIR=Path.home()/'Desktop'
 MEDIA_ERROR='Could not process the video. Check the source file and free disk space.'
 REC709='setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709'
@@ -128,6 +129,133 @@ def publish(src,dest,tr=lambda s:s):
             return output
     raise ValueError(tr('Choose another filename.'))
 
+def quick_export_busy(p):
+    # The render queue can be idle while Quick Export is still writing.
+    status=p.GetRenderWithQuickExportStatus()
+    return (isinstance(status,dict) and status.get('JobStatus')=='Rendering') or p.IsRenderingInProgress()
+
+def quick_export(b,preset,folder,name,seconds,quality=None,progress=lambda fraction:None,*,drain_on_cancel=False):
+    """Render the current timeline, limited to its marks when it has any."""
+    p=b.p
+    info=dict(TargetDir=str(folder),CustomName=name,EnableUpload=False)
+    if quality is not None:info['VideoQuality']=quality
+    try:
+        result=p.RenderWithQuickExport(preset,info)
+        deadline=time.monotonic()+max(1800.0,seconds*4.0)
+        while isinstance(result,dict) and result.get('JobStatus')=='Rendering' and time.monotonic()<deadline:
+            percent=result.get('CompletionPercentage')
+            if isinstance(percent,(int,float)):progress(percent/100)
+            time.sleep(.5)
+            result=p.GetRenderWithQuickExportStatus()
+    except b.Cancelled:
+        if drain_on_cancel:
+            # Stopping a range mid-render can wedge subsequent Quick Exports
+            # at frame zero in Resolve 21.1. Stay within the helper's 10s grace.
+            deadline=time.monotonic()+7
+            while quick_export_busy(p) and time.monotonic()<deadline:
+                time.sleep(.2)
+            raise
+        p.StopRendering()
+        for _ in range(10):
+            if not p.IsRenderingInProgress():break
+            time.sleep(.5)
+        raise
+    files=[f for f in folder.iterdir() if f.suffix.lower() in ('.mov','.mp4') and not f.name.startswith('.')]
+    return result,files
+
+def range_path(root,name):
+    """Reels link to files in root. Files in Ranges are not linked to anything."""
+    if not isinstance(name,str) or not RANGE_NAME.fullmatch(name):return None
+    return next((f for f in (root/name,root/'Ranges'/name) if f.is_file()),None)
+
+def audio_levels(path):
+    """Return the average level of every 100 ms."""
+    raw=subprocess.check_output([media_tool('ffmpeg'),'-nostdin','-v','error','-i',str(path),
+                                 '-map','0:a:0','-ac','2','-ar','8000','-f','s16le','-'])
+    samples=array.array('h',raw)
+    blocks=(samples[i:i+1600] for i in range(0,len(samples),1600))
+    return [round(sum(map(abs,block))/len(block),2) for block in blocks]
+
+def same_sound(a,b):
+    """Compare two audio_levels lists from renders of the same picture.
+
+    Resolve's audio is never identical. The first 100 ms vary by up to 17% while its
+    engine starts, and compressed audio can shift by 11 ms after a cut. Averages
+    over 5 s still reveal a volume change, and single blocks a muted word.
+    """
+    if len(a)!=len(b):return False
+    if len(a)<3:return True
+    size=min(50,len(a)-1)
+    for i in {*range(1,len(a)-size,size),len(a)-size}:
+        x,y=sum(a[i:i+size]),sum(b[i:i+size])
+        if abs(x-y)>(.02+.8/size)*max(x,y)+2*size:return False
+    for k in range(1,len(a)):
+        near=a[k-1:k+2]
+        if not .4*min(near)-20<=b[k]<=2.5*max(near)+20:return False
+    return True
+
+def range_name(store,path,levels):
+    """Name a render after its content, so an unchanged range finds the same draft
+    and new content never replaces media that a Reel uses."""
+    digest=subprocess.check_output([media_tool('ffmpeg'),'-nostdin','-v','error','-i',str(path),
+                                    '-map','0:v:0','-c','copy','-f','md5','-'],text=True).strip().split('=')[-1]
+    # The levels stay in store after the video itself is deleted.
+    for n in range(0x10000):
+        name=f'Range-{digest[:16]}{n:04x}.mov'
+        known=store/(name+'.json')
+        try:old=json.loads(known.read_text())
+        except (FileNotFoundError,ValueError):
+            known.write_text(json.dumps(levels))
+            return name
+        if same_sound(old,levels):return name
+    raise ValueError('Too many versions of one range.')
+
+def render_range(b,frames,fps,w,h):
+    """Flatten the marked range to one file and return its path."""
+    p,r,preset=b.p,b.r,PRESETS['prores']
+    b.require(not quick_export_busy(p),'Wait for the current render to finish.')
+    b.require(preset in p.GetQuickExportRenderPresets(),'That Quick Export preset is unavailable.')
+    marks=b.t.GetMarkInOut()['video']
+    # Resolve 21.1 can crash in Quick Export on the Deliver page, and refuses to
+    # transcribe on the Color page.
+    if r.GetCurrentPage() not in ('media','cut','edit'):r.OpenPage('edit')
+    store=b.ROOT/'Ranges'
+    store.mkdir(parents=True,exist_ok=True)
+    for stale in store.glob('.Render-*'):shutil.rmtree(stale,ignore_errors=True)
+    folder=Path(tempfile.mkdtemp(prefix='.Render-',dir=store))
+    def render():
+        # Leaving the Deliver page clears marks that span the whole timeline.
+        if b.t.GetMarkInOut().get('video')!=marks:
+            b.require(b.t.SetMarkInOut(marks['in'],marks['out']),'Your timeline or marks changed. Reload the clip before applying.')
+        result,files=quick_export(b,preset,folder,'Range',frames/fps,drain_on_cancel=True)
+        # Resolve returns nothing when it refuses to start, such as right after a cancel.
+        b.require(result,'Resolve could not start preparing the marked section. Close any render window in Resolve and try again.')
+        b.require(len(files)==1 and isinstance(result,dict) and result.get('JobStatus')=='Render Complete',
+                  b.tr('Resolve could not prepare the marked section. Check free disk space. ')+str(result))
+        verify(files[0],dict(w=w,h=h,frames=frames,fps=fps),'prores',b.tr)
+        return files[0],audio_levels(files[0])
+    try:
+        file,levels=render()
+        if not any(levels):
+            # After any transcription, Resolve 21.1 renders the open timeline without
+            # sound until the page or timeline changes. Selecting it again is not enough.
+            file.unlink()
+            page=r.GetCurrentPage()
+            r.OpenPage('cut' if page=='edit' else 'edit')
+            r.OpenPage(page)
+            file,levels=render()
+        name=range_name(store,file,levels)
+        target=range_path(b.ROOT,name)
+        if not target:
+            target=store/name
+            os.replace(file,target)
+    finally:
+        # Resolve may still be writing here after a timeout or a lost connection.
+        if not quick_export_busy(p):shutil.rmtree(folder,ignore_errors=True)
+    for old in store.glob('Range-*.mov'):
+        if old!=target:old.unlink(missing_ok=True)
+    return target
+
 def export(b,d):
     t,p=b.t,b.p
     tr=getattr(b,'tr',lambda s:s)
@@ -156,30 +284,16 @@ def export(b,d):
     folder=Path(tempfile.mkdtemp(prefix='Render-',dir=staging))
     keep_folder=False
     try:
-        info=dict(TargetDir=str(folder),CustomName='Reel',EnableUpload=False)
-        if codec!='prores':info['VideoQuality']=rate_val
         b.require(p.GetCurrentTimeline().GetUniqueId()==t.GetUniqueId(),'Return to the Reel and try again.')
         keep_folder=True
-        result=p.RenderWithQuickExport(preset,info)
         dur=d['frames']/d['fps'] if d.get('frames') and d.get('fps') else 0.0
-        deadline=time.monotonic()+max(1800.0,dur*4.0)
-        try:
-            while isinstance(result,dict) and result.get('JobStatus')=='Rendering' and time.monotonic()<deadline:
-                percent=result.get('CompletionPercentage')
-                if isinstance(percent,(int,float)):b.progress(percent/100)
-                time.sleep(.5)
-                result=p.GetRenderWithQuickExportStatus()
+        try:result,files=quick_export(b,preset,folder,'Reel',dur,rate_val,b.progress)
         except b.Cancelled:
-            p.StopRendering()
-            for _ in range(10):
-                if not p.IsRenderingInProgress():break
-                time.sleep(.5)
             # Resolve may still be writing here if it ignored the request.
             keep_folder=bool(p.IsRenderingInProgress())
             raise
         if isinstance(result,dict) and result.get('JobStatus') in ('Failed','Cancelled'):
             keep_folder=False
-        files=[f for f in folder.iterdir() if f.suffix.lower() in ('.mov','.mp4') and not f.name.startswith('.')]
         b.require(len(files)==1 and isinstance(result,dict) and result.get('JobStatus')=='Render Complete',
                   tr('Resolve export did not finish. ')+str(result))
         src=files[0]

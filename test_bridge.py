@@ -14,6 +14,7 @@ class FakeClip:
         self.props = {'Pan': pan}
 
     def GetClipEnabled(self): return True
+    def GetName(self): return self._item._props['File Path'] if self._item else 'Title'
     def GetStart(self): return self._start
     def GetEnd(self): return self._start + self._duration
     def GetDuration(self): return self._duration
@@ -32,6 +33,7 @@ class FakeMediaItem:
         self._meta = {}
 
     def GetClipProperty(self, k): return self._props.get(k, '')
+    def GetUniqueId(self): return self._props['File Path']
     def SetThirdPartyMetadata(self, d):
         self._meta.update(d)
         return True
@@ -584,6 +586,136 @@ class BridgeTests(unittest.TestCase):
                         cur = bridge.describe(marked=marked)
                     self.assertEqual(cur['frames'], frames)
                     self.assertEqual(cur['fps'], 30.0)
+
+    def test_several_clips_are_rendered_once_and_saved_from_that_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ('a.mov', 'b.mov'): (root / name).write_bytes(b'src')
+            a, b = FakeMediaItem(root / 'a.mov'), FakeMediaItem(root / 'b.mov')
+            edited = [FakeClip(100, 48, 0, 48, a), FakeClip(148, 48, 200, 248, b)]
+            tl = FakeTimeline('ep', 'Episode', w=1920, h=1080, start=100, marks={'video': {'in': 24, 'out': 71}}, clips=edited)
+            proj = FakeProject([tl])
+            pool = FakePool(proj)
+            pool.CreateEmptyTimeline = lambda name: FakeTimeline('reel', name, clips=[])
+            store = root / 'Ranges'
+            store.mkdir()
+            file = store / ('Range-' + '0a' * 10 + '.mov')
+
+            def rendered(_bridge, frames, fps, w, h):
+                self.assertEqual((frames, fps, w, h), (48, 24.0, 1920, 1080))
+                file.write_bytes(b'range')
+                return file
+            with mock.patch.object(bridge, 'ROOT', root), \
+                 mock.patch.object(bridge, 'r', mock.Mock(SCALE_FILL=1)), \
+                 mock.patch.object(bridge, 'p', proj, create=True), \
+                 mock.patch.object(bridge, 't', tl, create=True), \
+                 mock.patch.object(bridge, 'pool', pool, create=True), \
+                 mock.patch.object(bridge.render, 'render_range', side_effect=rendered) as render_range:
+                # The app sends the description back as JSON.
+                cur = json.loads(json.dumps(bridge.describe(True)))
+                self.assertEqual((cur['path'], cur['offset'], cur['start'], cur['frames']), (str(file), 0, 0, 48))
+                self.assertEqual((cur['w'], cur['h']), (1080, 1920))
+                self.assertEqual(cur['range']['edits'], [24])
+                self.assertEqual(bridge.current(cur)['key'], cur['key'])
+
+                # Any change to the edit after loading is refused, also in a second track.
+                tl._tracks[2] = ('Video 2', True, [FakeClip(130, 10)])
+                with self.assertRaisesRegex(ValueError, 'marks changed'): bridge.apply(dict(cur, cuts=[[0, .5]]))
+                del tl._tracks[2]
+                with mock.patch.object(edited[1], '_source_start', 210), \
+                     self.assertRaisesRegex(ValueError, 'marks changed'): bridge.current(cur)
+                for bad in (None, {}, dict(cur['range'], file='../a.mov'), dict(cur['range'], file=None)):
+                    with self.assertRaisesRegex(ValueError, 'marks changed'): bridge.current(dict(cur, range=bad))
+
+                placed = []
+                append = pool.AppendToTimeline
+                pool.AppendToTimeline = lambda specs: placed.extend(specs) or append(specs)
+                create = pool.CreateEmptyTimeline
+                def with_audio(name):
+                    new = create(name)
+                    new._start, new._audio = 0, {1: [FakeClip(0, 48)]}
+                    return new
+                pool.CreateEmptyTimeline = with_audio
+                bridge.apply(dict(cur, cuts=[[0, .5], [20, .4]], edits={'v': 5}))
+                self.assertEqual({s['mediaPoolItem'].GetClipProperty('File Path') for s in placed}, {str(root / file.name)})
+                self.assertEqual([(s['startFrame'], s['endFrame']) for s in placed], [(0, 48), (0, 20), (20, 48)])
+                # Linked media leaves the disposable folder.
+                self.assertTrue((root / file.name).is_file())
+                self.assertFalse(file.exists())
+                render_range.assert_called_once()
+
+                # The Reel reopens with the same draft.
+                reel = FakeTimeline('reel', 'Reel', clips=[FakeClip(0, 48, 0, 48, FakeMediaItem(root / file.name))])
+                with mock.patch.object(bridge, 't', reel):
+                    again = bridge.describe(None)
+                self.assertEqual((again['key'], again['range'], again['marked']), (cur['key'], None, False))
+
+    def test_failed_save_never_deletes_range_media(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            media = root / ('Range-' + '0b' * 10 + '.mov')
+            media.write_bytes(b'range')
+            tl = FakeTimeline('ep', 'Episode', w=1920, h=1080, marks={'video': {'in': 0, 'out': 47}},
+                              clips=[FakeClip(0, 24), FakeClip(24, 24)])
+            proj = FakeProject([tl])
+            pool = FakePool(proj)
+            pool.CreateEmptyTimeline = lambda name: FakeTimeline('reel', name, clips=[])
+            with mock.patch.object(bridge, 'ROOT', root), \
+                 mock.patch.object(bridge, 'r', mock.Mock(SCALE_FILL=1)), \
+                 mock.patch.object(bridge, 'p', proj, create=True), \
+                 mock.patch.object(bridge, 't', tl, create=True), \
+                 mock.patch.object(bridge, 'pool', pool, create=True), \
+                 mock.patch.object(bridge.render, 'render_range', return_value=media):
+                cur = bridge.describe(True)
+                with self.assertRaises(ValueError): bridge.apply(dict(cur, cuts=[[0, .5]]))  # No audio in the double.
+            self.assertEqual((len(pool.deleted), pool.deleted_clips), (1, []))
+            self.assertTrue(media.is_file())
+
+    def test_describe_renders_only_what_a_single_file_cannot_show(self):
+        with tempfile.TemporaryDirectory() as folder:
+            src = Path(folder) / 'a.mov'
+            src.write_bytes(b'src')
+            item = FakeMediaItem(src)
+            whole = lambda: FakeClip(0, 100, 0, 100, item)
+            marks = {'video': {'in': 10, 'out': 49}}
+            cases = dict(
+                plain=([whole()], None, False),
+                cut_at_out_point=([FakeClip(0, 50, 0, 50, item), FakeClip(50, 50, 50, 100, item)], None, False),
+                cut_one_frame_earlier=([FakeClip(0, 49, 0, 49, item), FakeClip(49, 51, 49, 100, item)], None, True),
+                gap=([FakeClip(0, 30, 0, 30, item)], None, True),
+                title=([whole()], ('Video 2', True, [FakeClip(20, 10)]), True),
+                disabled_title=([whole()], ('Video 2', False, [FakeClip(20, 10)]), False),
+                double_speed=([FakeClip(0, 100, 0, 200, item)], None, True),
+                compound=([FakeClip(0, 100, 0, 100, FakeMediaItem(''))], None, True),
+                captions_over_plain=([whole()], ('Social Clipper', True, [FakeClip(0, 100)]), False))
+            for name, (clips, extra, renders) in cases.items():
+                with self.subTest(name=name):
+                    tl = FakeTimeline('ep', 'Episode', w=1920, h=1080, marks=marks, clips=clips)
+                    if extra: tl._tracks[2] = extra
+                    with mock.patch.object(bridge, 'p', FakeProject([tl]), create=True), \
+                         mock.patch.object(bridge, 't', tl, create=True), \
+                         mock.patch.object(bridge.render, 'render_range', return_value=src) as render_range:
+                        cur = bridge.describe(True)
+                    self.assertEqual((render_range.called, bool(cur['range'])), (renders, renders))
+
+            missing = FakeClip(0, 100, 0, 100, FakeMediaItem(Path(folder) / 'gone.mov'))
+            overlaid = ('Social Clipper', True, [FakeClip(0, 100)])
+            two = [FakeClip(0, 30, 0, 30, item), FakeClip(30, 70, 0, 70, item)]
+            for message, clips, extra, w, h, m in (
+                ('no enabled video', [FakeClip(60, 40, 0, 40, item)], None, 1920, 1080, marks),
+                ('could not locate', [missing], None, 1920, 1080, marks),
+                ('Disable the Social Clipper tracks', two, overlaid, 1920, 1080, marks),
+                ('several clips', two, None, 1080, 1920, {}),
+            ):
+                with self.subTest(message=message):
+                    tl = FakeTimeline('ep', 'Episode', w=w, h=h, marks=m, clips=clips)
+                    if extra: tl._tracks[2] = extra
+                    with mock.patch.object(bridge, 'p', FakeProject([tl]), create=True), \
+                         mock.patch.object(bridge, 't', tl, create=True), \
+                         mock.patch.object(bridge.render, 'render_range') as render_range, \
+                         self.assertRaisesRegex(ValueError, message):
+                        bridge.describe(None)
+                    render_range.assert_not_called()
 
 
 if __name__ == '__main__':

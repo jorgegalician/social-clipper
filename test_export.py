@@ -300,6 +300,108 @@ class OutputTests(unittest.TestCase):
                 with self.subTest(color=color):
                     self.assertLessEqual(max(abs(a-b) for a,b in zip(pixel,bytes.fromhex(color))),4,tuple(pixel))
 
+    @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(),'requires FFmpeg')
+    def test_render_range_restores_sound_and_keeps_linked_media(self):
+        ffmpeg=['/opt/homebrew/bin/ffmpeg','-nostdin','-v','error','-y']
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            def take(name,color,audio):
+                file=root/f'{name}.mov'
+                subprocess.run(ffmpeg+['-f','lavfi','-i',f'color={color}:s=64x36:r=30','-f','lavfi','-i',f'aevalsrc={audio}:s=48000',
+                    '-frames:v','30','-t','1','-c:v','prores_ks','-profile:v','3','-pix_fmt','yuv422p10le','-c:a','pcm_s16le',str(file)],check=True)
+                return file
+            tone='0.2*sin(1000*t)'
+            silent,first,dithered,louder,other=(take('silent','red','0'),take('first','red',tone),
+                take('dithered','red',f'{tone}*(1-0.4*lt(t\\,0.05))+(random(0)-0.5)/16384'),take('louder','red','0.3*sin(1000*t)'),take('other','blue',tone))
+            marks=dict(video={'in':0,'out':29})
+            state=dict(page='edit',marks=marks)
+            pages=[]
+            def open_page(name):
+                if state['page']=='deliver':state['marks']={}  # Marks over the whole timeline vanish here.
+                state['page']=name;pages.append(name)
+                return True
+            timeline=mock.Mock()
+            timeline.GetMarkInOut.side_effect=lambda:state['marks']
+            def set_marks(a,b):
+                state['marks']=dict(video={'in':a,'out':b})
+                return True
+            timeline.SetMarkInOut.side_effect=set_marks
+            project=mock.Mock()
+            project.IsRenderingInProgress.return_value=False
+            project.GetQuickExportRenderPresets.return_value=list(render.PRESETS.values())
+            resolve=mock.Mock()
+            resolve.GetCurrentPage.side_effect=lambda:state['page']
+            resolve.OpenPage.side_effect=open_page
+            fake_b=mock.Mock(t=timeline,p=project,r=resolve,ROOT=root,Cancelled=bridge.Cancelled,require=bridge.require,tr=lambda s:s)
+            takes=[]
+            def begin(_preset,info):
+                self.assertEqual(state['marks'],marks)
+                self.assertNotEqual(state['page'],'deliver')
+                (Path(info['TargetDir'])/'Range.mov').write_bytes(takes.pop(0).read_bytes())
+                return dict(JobStatus='Render Complete')
+            project.RenderWithQuickExport.side_effect=begin
+            def run(*files):
+                takes[:]=files;pages.clear()
+                file=render.render_range(fake_b,30,30.0,64,36)
+                self.assertEqual(takes,[])
+                self.assertEqual(list((root/'Ranges').glob('.Render-*')),[])
+                return file
+
+            a=run(first)
+            self.assertEqual(pages,[])  # Resolve's page only changes when needed.
+            self.assertTrue(render.RANGE_NAME.fullmatch(a.name))
+            self.assertEqual(run(silent,dithered),a)  # Silent renders are redone. Dither and a softer start keep the draft.
+            self.assertEqual(pages,['cut','edit'])
+            louder_file=run(louder)
+            self.assertNotEqual(louder_file.name,a.name)
+            self.assertFalse(a.exists())  # Only one unused render stays on disk.
+            linked=root/a.name
+            linked.write_bytes(b'linked')
+            self.assertEqual(run(first),linked)  # Recognized after its video was removed.
+            self.assertEqual(linked.read_bytes(),b'linked')
+            self.assertNotEqual(run(other).name[:22],a.name[:22])
+            self.assertTrue(linked.exists())
+
+            state['page']='deliver'
+            run(first)
+            self.assertEqual((state['page'],state['marks']),('edit',marks))
+
+            project.RenderWithQuickExport.side_effect=bridge.Cancelled('Cancelled.')
+            idle=dict(JobStatus='Inactive')
+            busy=dict(JobStatus='Rendering')
+            done=dict(JobStatus='Render Complete')
+            project.GetRenderWithQuickExportStatus.side_effect=[idle,busy,done,done]
+            with mock.patch.object(render.time,'sleep') as pause,self.assertRaises(bridge.Cancelled):
+                render.render_range(fake_b,30,30.0,64,36)
+            pause.assert_called_once()
+            project.StopRendering.assert_not_called()
+            project.GetRenderWithQuickExportStatus.side_effect=None
+            project.GetRenderWithQuickExportStatus.return_value=busy
+            with self.assertRaisesRegex(ValueError,'Wait for the current render'):
+                render.render_range(fake_b,30,30.0,64,36)
+            project.GetRenderWithQuickExportStatus.return_value=done
+            self.assertEqual(list((root/'Ranges').glob('.Render-*')),[])
+            project.RenderWithQuickExport.side_effect=lambda *_:dict(JobStatus='Render Failed')
+            with self.assertRaisesRegex(ValueError,'could not prepare'):render.render_range(fake_b,30,30.0,64,36)
+            project.RenderWithQuickExport.side_effect=lambda *_:None
+            with self.assertRaisesRegex(ValueError,'could not start'):render.render_range(fake_b,30,30.0,64,36)
+
+    def test_same_sound_allows_resolve_jitter_but_not_mix_changes(self):
+        import random
+        speech=random.Random(4)
+        # 10 ms steps with pauses, like talking.
+        fine=[speech.choice((20,300,1500,3000))*speech.uniform(.7,1.3) if i//30%4 else 15 for i in range(2600)]
+        blocks=lambda x:[sum(x[i:i+10])/10 for i in range(0,len(x),10)]
+        base=blocks(fine)
+        for cut in (0,800,2300):
+            self.assertTrue(render.same_sound(base,blocks(fine[:cut]+fine[cut+1:]+[15])),cut)
+        self.assertTrue(render.same_sound(base,[base[0]*1.17]+base[1:]))
+        self.assertFalse(render.same_sound(base,[x*1.06 for x in base]))  # +0.5 dB
+        self.assertFalse(render.same_sound(base,base[:100]+[x*1.1 for x in base[100:180]]+base[180:]))
+        loud=max(range(5,250),key=lambda i:min(base[i-1:i+2]))
+        self.assertFalse(render.same_sound(base,base[:loud]+[0]+base[loud+1:]))
+        self.assertFalse(render.same_sound(base,base[:-1]))
+
     def test_default_name_and_sanitize_filename(self):
         import re
         stamp = render.default_name()
