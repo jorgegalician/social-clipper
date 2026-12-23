@@ -1,6 +1,4 @@
 __pycache__/
 *.pyc
 .DS_Store
-faces
 build/
-Social Clipper.app/
