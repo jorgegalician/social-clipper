@@ -138,7 +138,8 @@ vm.runInNewContext(runnable + `
   autoShotsFor, restoredShots, restoreFit, safeZone, draw, restoreLayouts, initPeople, splitLabel, modeLabel, edits,
   seatZoom, seatCropY, setSeatZoom, setSeatPosition, resetSeatFraming, isSeatReframed, clampedSeatBox,
   splitBaseZoom, splitPanelBounds, splitPanelState, setSplitPanel, resetSplitPanel,
-  effectiveModeAt,
+  effectiveModeAt, mergeView,
+  shots: () => shots,
   cuts,
   captionFrameKey,
   playFrom, pausePlayer, tick, renderShots,
@@ -899,6 +900,51 @@ await api.apply(false, true);
 assert.equal(documentStub.querySelector('#status').textContent, 'Disk problem');
 assert.deepEqual([sentMessages.at(-1).action, sentMessages.some(m => m.action === 'finish')], ['cancel', false]);
 ctx.fetch = store;
+
+// Test V: two views of one camera shot can be merged. Frame 30 is a view change inside the first shot.
+const viewClip = views => {
+  const clip = { ...shotClickClip, id: ['p', 't'], key: 'k', marked: true, frames: 300, fps: 30, words: [], coverage: [],
+    centers: [.17, .41, .85], faceY: [.3, .2, .2], layouts: views.map(v => ({ frame: v.frame, centers: [...v.centers], faceY: v.centers.map(() => .2) })),
+    shots: [[0, 0]], splitShots: [[0, 0]], saved: { people: [{ name: 'Host' }, { name: 'Second host' }, { name: 'Guest' }] } };
+  clip.views = plain(views);
+  api.initPeople(clip);
+  return clip;
+};
+const seats3 = [.17, .41, .85];
+const wide = { frame: 30, centers: seats3, faceY: [.3, .2, .2] };
+let merged = viewClip([{ frame: 0, centers: [.144, .408, .845], faceY: [.2, .2, .2], zooms: [1.3, 1.2, 1.25], cropY: [.39, .41, .4] }, wide]);
+api.setState({ d: merged, shots: [[0, 0], [152, 3], [200, 1]], singleShot: false, fullSplit: false, follow: true });
+assert.deepEqual(plain(api.cuts()).map(c => c[0]), [0, 30, 152, 200], 'The second view cuts the first shot in two');
+api.mergeView(1);
+assert.deepEqual(plain(api.cuts()), [[0, .144, 1.3, .39], [152, .845, 1.25, .4], [200, .408, 1.2, .41]], 'Merged views keep the first framing');
+assert.deepEqual(plain(api.shots()), [[0, 0], [152, 3], [200, 1]]);
+// One person was missed at first, so the seats are numbered differently. Everybody stays on screen.
+merged = viewClip([{ frame: 0, centers: [.40, .86], faceY: [.2, .2], ids: [1, 2], zooms: [1.5, 1], splitCrops: { 1: { x: .4, y: .2, zoom: 1 } } }, wide, { frame: 250, centers: [.3, .7], faceY: [.2, .2] }]);
+api.setState({ d: merged, shots: [[0, 1], [20, 2], [60, 0], [100, 2, [2, 0]], [260, 1]] });
+const before = [10, 25, 70, 110, 270].map(f => plain(api.effectiveModeAt(f)));
+api.mergeView(1);
+assert.deepEqual(plain(merged.views.map(v => [v.frame, v.centers, v.ids])), [[0, [.17, .40, .86], [0, 1, 2]], [250, [.3, .7], [0, 1]]]);
+assert.deepEqual(plain(api.shots()), [[0, 3], [20, 2, [1, 2]], [30, 2, [0, 2]], [60, 0], [100, 2, [2, 0]], [260, 1]], 'Shots must follow the same people');
+[10, 25, 70, 270].forEach((f, i) => assert.deepEqual(plain(api.effectiveModeAt(f)), before[[0, 1, 2, 4][i]], 'Picture changed at ' + f));
+// Going back to automatic cuts counts seats by position once the views no longer match the layouts.
+merged.shots = merged.splitShots = [[0, 0], [30, 1], [100, 0], [250, 1]];
+documentStub.querySelector('#reset').onclick();
+assert.deepEqual(plain(api.shots()), [[0, 1], [100, 0], [250, 1]]);
+// The same person under two names keeps the first one. Somebody seen only at first is added.
+merged = viewClip([{ frame: 0, centers: [.17, .41, .85], faceY: [.2, .2, .2], ids: [0, 1, 2] }, { frame: 30, centers: [.41, .85], faceY: [.2, .2], ids: [0, 1] }]);
+api.setState({ d: merged, shots: [[0, 0], [30, 0], [60, 1]] });
+api.mergeView(1);
+assert.deepEqual(plain(merged.views[0].ids), [0, 1, 2]);
+assert.deepEqual(plain(api.shots()), [[0, 0], [30, 1], [60, 3]]);
+// The same number far away is somebody else, unless the user named that person in both views.
+for (const [name, ids, centers, side] of [['', [0, 2, 1], [.17, .85, .41], 3], ['Host', [0, 2], [.17, .85], null]]) {
+  merged = viewClip([{ frame: 0, centers: [.17, .85], faceY: [.2, .2], ids: [0, 2] }, { frame: 30, centers: [.41, .85], faceY: [.2, .2], ids: [0, 2] }]);
+  merged.people[0].name = name;
+  api.setState({ d: merged, shots: [[0, 0], [30, 0]] });
+  api.mergeView(1);
+  assert.deepEqual(plain([merged.views[0].ids, merged.views[0].centers]), [ids, centers]);
+  assert.deepEqual(plain(api.shots()), side === null ? [[0, 0]] : [[0, 0], [30, side]]);
+}
 
 // Test S: cancelling a load keeps the open clip. Cancelling a video export names the timeline already made.
 const statusText = () => documentStub.querySelector('#status').textContent;

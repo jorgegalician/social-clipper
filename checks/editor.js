@@ -585,6 +585,24 @@ async function verifyGroup(check, wait, restored) {
     check(cuts()[2][2]===1.5 && cuts()[2][3]===.4,'inspector zoom and vertical reframing');
     check(await save(),'group draft save');
   }
+  // Zoom belongs to a view, so a false view change makes the picture jump inside a shot.
+  const planned=JSON.stringify(cuts()),extra=JSON.parse(JSON.stringify(d.views[0]));
+  extra.frame=30;d.views[0].zooms=[1.5,1.5];d.views[0].cropY=[.5,.5];d.views.splice(1,0,extra);
+  changeShots();
+  check(cuts().some(c=>c[0]===30),'second view cuts the shot');
+  const mark=document.querySelectorAll('#tlShots .tl-view');
+  check(mark.length===1,'view change shown on the timeline');
+  mark[0].click();
+  check(!$('#people').hidden && currentFrame()===30,'timeline mark opens the view');
+  check(!!$('#viewTimes .mergeView'),'merge button');
+  $('#viewTimes .mergeView').click();
+  check(!cuts().some(c=>c[0]===30) && cuts()[0][2]===1.5 && !$('#tlShots .tl-view'),'merge views '+JSON.stringify(cuts()));
+  await sample(59,1);
+  $('#undo').click();
+  check(cuts().some(c=>c[0]===30) && !!$('#tlShots .tl-view'),'undo merge');
+  $('#undo').click();
+  check(JSON.stringify(cuts())===planned,'undo view change');
+  check(await save(),'group draft save after merging');
   check(d.people[2].name==='Invitada','guest name persisted');
   check(cuts()[2][1]===.83 && cuts()[2][2]===1.5 && cuts()[2][3]===.4 && cuts()[0][1]===.65,'guest framing persisted independently');
 }

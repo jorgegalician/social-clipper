@@ -76,6 +76,11 @@ def _layouts(rows, rate):
         if layouts and count < len(layouts[-1][1]) and all(
                 min(abs(x-y) for y in layouts[-1][1]) < .09 for x in centers):
             continue
+        # The same shot, where one face was missed at first. Another angle moves the seats.
+        if layouts and count > len(layouts[-1][1]) and all(
+                min(abs(x-y) for y in centers) < .05 for x in layouts[-1][1]):
+            layouts[-1] = (layouts[-1][0], centers)
+            continue
         layouts.append((i if layouts else 0, centers))
     return layouts
 
@@ -576,7 +581,7 @@ def align_panel_cuts(plan, video, frames, fps):
     window = 6  # 200 ms on either side at 30 fps.
     for i in range(window+1, len(changes)-window):
         for side in (0,1):
-            if changes[i][side] < 720:  # One eighth of the sampled panel.
+            if changes[i][side] < 360:  # One sixteenth of the sampled panel.
                 continue
             before, after = changes[i-window:i], changes[i:i+window]
             if (max(x[side] for x in before) <= 2 and

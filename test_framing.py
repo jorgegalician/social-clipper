@@ -108,6 +108,24 @@ class FramingTests(unittest.TestCase):
             align_panel_cuts(plan,'preview',360,30)
             changes.assert_not_called()
 
+    def test_face_missed_at_first_does_not_split_a_continuous_shot(self):
+        # The seats barely move, so the third face belongs to the same shot. It decides nothing before it is seen.
+        rows = [[[x+(.02 if i>=15 else 0),.06 if x==.39 and i%2 else .02,.12,.08] for x in ((.17,.39,.86) if i>=15 else (.39,.86))]
+                for i in range(90)]
+        plan = detect(rows,180,30,[],15)
+        self.assertEqual([(v['frame'],v['centers']) for v in plan['layouts']], [(0,[.19,.41,.88])])
+        self.assertEqual(plan['shots'], [[0,1]])
+
+    def test_panel_alignment_accepts_a_moderate_jump_from_a_still_picture(self):
+        # Measured in an interview that holds a still picture of whoever is listening.
+        for jump, expected in ((610, 161), (582, 161), (300, 143)):
+            with self.subTest(jump=jump):
+                changes = [(9, 0)]*135 + [(0, 0)]*26 + [(0, jump)] + [(0, 60)]*100
+                plan = dict(shots=[[0,0],[143,1]], splitShots=[[0,0]])
+                with mock.patch('framing.panel_changes', return_value=changes):
+                    align_panel_cuts(plan, 'preview', len(changes), 30)
+                self.assertEqual(plan['shots'], [[0,0],[expected,1]])
+
     def test_transient_third_face_does_not_change_layout(self):
         rows = samples([0]*60)
         for row in rows[20:24]:

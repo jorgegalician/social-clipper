@@ -196,6 +196,7 @@ figure.can-reframe.dragging{cursor:grabbing}
 .person canvas{cursor:pointer}
 #viewTimes{margin:8px 0}
 #viewTimes button{flex:1;white-space:nowrap}
+.tl-view{position:absolute;top:0;bottom:0;width:11px;margin-left:-5px;padding:0;border-radius:0;z-index:3;background:repeating-linear-gradient(180deg,#fff 0 5px,#0009 5px 9px) center/2px 100% no-repeat!important}
 #people button[aria-pressed=true]{background:#434343;color:white;box-shadow:inset 0 -2px var(--accent)}
 #people p,.person small{color:var(--dim);font-size:12px;line-height:1.4;margin:7px 0}
 .person{padding:9px 0;border-bottom:1px solid #333333;gap:7px}
@@ -503,6 +504,7 @@ const STRINGS={
   placeNew:'Click a face in the original video to add someone to this view.',
   placeExisting:'Click a face to place this person in this view, or click a name on the video to assign that seat.',
   reframeHint:'Drag the box to reframe, drag corners to zoom, click a face to recenter, or click a name to swap seats.',
+  mergeView:'Merge with previous',mergeViewHint:'Use when both views are the same camera shot. The previous framing is kept.',viewChange:'Camera view changes at {t}',
   reframeClipHint:'This framing is kept for this person across the whole clip.',
   reframeViewHint:'This framing is kept for this person across all shots in this camera view.',
   splitReframeHint:'Drag the box or corners on the video to reframe this split panel without changing the person’s single-shot framing.',
@@ -594,6 +596,7 @@ const STRINGS={
   placeNew:'Haz clic en una cara del vídeo original para añadir a alguien a esta vista.',
   placeExisting:'Haz clic en una cara para situar a esta persona en esta vista o en un nombre del vídeo para asignarle ese lugar.',
   reframeHint:'Arrastra el recuadro para reencuadrar, las esquinas para hacer zoom, haz clic en una cara para centrar o en un nombre para intercambiar.',
+  mergeView:'Unir con la anterior',mergeViewHint:'Úsalo cuando las dos vistas son el mismo plano de cámara. Se mantiene el encuadre anterior.',viewChange:'La vista de cámara cambia en {t}',
   reframeClipHint:'Este encuadre se mantiene para esta persona en todo el clip.',
   reframeViewHint:'Este encuadre se mantiene para esta persona en todos los planos de esta vista.',
   splitReframeHint:'Arrastra el recuadro o las esquinas en el vídeo para reencuadrar este panel doble sin cambiar el plano individual.',
@@ -1782,9 +1785,17 @@ function ensureSeatArrays(view,k){
  if(!Array.isArray(view.cropY))view.cropY=view.centers.map(()=>.5);
  while(view.cropY.length<=k)view.cropY.push(.5);
 }
+// The automatic layout behind a view. Merged views no longer match one to one.
+function autoLayout(view){
+ const vi=d?.views?d.views.indexOf(view):-1,all=d?.layouts;
+ if(all&&vi>=0&&all.length!==d.views.length){
+  const end=d.views[vi+1]?.frame??d.frames;
+  return all.find(l=>l.frame>=view.frame&&l.frame<end&&l.centers.length===view.centers.length)||null
+ }
+ return (vi>=0&&all?.[vi])||(vi<=0?{centers:d?.centers,faceY:d?.faceY}:null)
+}
 function autoSeatDefaults(view,k){
- const vi=d?.views?d.views.indexOf(view):-1;
- const base=(vi>=0&&d?.layouts?.[vi])||(vi<=0?{centers:d?.centers,faceY:d?.faceY}:null);
+ const base=autoLayout(view);
  const hasAuto=!!(base?.centers&&k>=0&&k<base.centers.length);
  return {
   hasAuto,
@@ -1911,6 +1922,61 @@ function addSeat(view,x,y,id=d.people.length){
  if(Array.isArray(view.zooms)){while(view.zooms.length<k)view.zooms.push(1);if(existing<0)view.zooms[k]=1}
  if(Array.isArray(view.cropY)){while(view.cropY.length<k)view.cropY.push(.5);if(existing<0)view.cropY[k]=.5}
  return k
+}
+// Match people by where they sit. Each seat is used once, nearest first.
+function matchSeats(from,to){
+ const map=[],pairs=[];
+ from.centers.forEach((x,k)=>to.centers.forEach((y,j)=>{if(Math.abs(x-y)<.12)pairs.push([Math.abs(x-y),k,j])}));
+ for(const [,k,j] of pairs.sort((a,b)=>a[0]-b[0]))if(map[k]===undefined&&!map.includes(j))map[k]=j;
+ return map
+}
+// Two views of one camera shot become one. The first keeps its framing. The view that shows
+// more people decides who they are, because the other one missed somebody.
+function mergeView(i){
+ const first=d.views[i-1],second=d.views[i];
+ if(!first||!second)return;
+ const end=d.views[i+1]?.frame??d.frames;
+ for(const v of [first,second])v.centers.forEach((_,k)=>ensureSeatArrays(v,k));
+ const keep=second.centers.length>first.centers.length?second:first,other=keep===first?second:first;
+ const map=matchSeats(other,keep),{ids}=keep;
+ const copySeat=(k,j)=>{
+  for(const key of ['centers','faceY','zooms','cropY'])keep[key][j]=other[key][k];
+  if(keep.splitCrops)delete keep.splitCrops[ids[j]];
+  const crop=other.splitCrops?.[other.ids[k]];
+  if(crop)keep.splitCrops={...keep.splitCrops,[ids[j]]:crop}
+ };
+ other.ids.forEach((id,k)=>{
+  // Numbers only identify people that the user has named.
+  if(map[k]===undefined&&d.people[id]?.name){
+   const j=ids.indexOf(id);
+   if(j>=0&&!map.includes(j))map[k]=j
+  }
+  if(map[k]===undefined){
+   if(ids.includes(id))id=d.people.findIndex((_,n)=>!ids.includes(n));
+   if(id<0)id=d.people.push(newProfile(d.people.length))-1;
+   map[k]=ids.length;ids.push(id);
+   copySeat(k,map[k])
+  }else if(other===first)copySeat(k,map[k])
+ });
+ const people=(v,pair)=>pairSeats(v,pair).map(k=>ids[v===keep?k:map[k]]);
+ const shown=[first,second].find(v=>available(v).length>1);
+ if(shown)keep.pair=people(shown,shown.pair);
+ // Keep whoever is on screen, even where a shot runs across both views.
+ const at=shots.findLastIndex(s=>s[0]<=second.frame);
+ if(at>=0&&shots[at][0]<second.frame)shots.splice(at+1,0,[second.frame,...shots[at].slice(1)]);
+ for(const s of shots){
+  if(s[0]<first.frame||s[0]>=end)continue;
+  const v=s[0]<second.frame?first:second;
+  if(s[1]===2){if(available(v).length>1)s[2]=people(v,s[2])}
+  else if(v===other&&map[speakerIndex(s[1])]!==undefined)s[1]=speakerMode(map[speakerIndex(s[1])])
+ }
+ const cut=shots.findIndex(s=>s[0]===second.frame);
+ if(cut>0&&JSON.stringify(shots[cut].slice(1))===JSON.stringify(shots[cut-1].slice(1)))shots.splice(cut,1);
+ keep.frame=first.frame;
+ d.views.splice(i-1,2,keep);
+ placing=null;closeSplitEditor();
+ selectedShot=Math.max(0,shots.findLastIndex(s=>s[0]<=currentFrame()));
+ changeShots()
 }
 function makeButton(text,action,cls=''){
  const b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=action;return b
@@ -2189,6 +2255,11 @@ function renderPeople(view){
    placing=null;pausePlayer(v.frame/d.fps)
   });
   b.setAttribute('aria-pressed',v===view);times.append(b)
+ }
+ const viewIndex=d.views.indexOf(view);
+ if(viewIndex>0){
+  const b=makeButton(tr('mergeView'),()=>{pausePlayer();mergeView(viewIndex)},'mergeView');
+  b.title=tr('mergeViewHint');times.append(b)
  }
  const counts=d.people.map(()=>0);
  for(const shot of originalFraming()?[]:shots){
@@ -2896,6 +2967,16 @@ function setTimelineZoom(nextZoom,anchorClientX=null){
  $('#less').disabled=tlZoom<=1;$('#more').disabled=tlZoom>=maxZ;
  updatePlayheadUI()
 }
+// The framing changes here although the shot continues.
+function markViews(lane){
+ for(const v of d.views){
+  if(!v.frame||!fullSplit&&shots.some(s=>s[0]===v.frame))continue;
+  const mark=makeButton('',()=>{tab(false,false,true);pausePlayer(v.frame/d.fps)},'tl-view');
+  mark.style.left=(v.frame/d.frames)*100+'%';
+  mark.title=tr('viewChange',{t:fmt(v.frame/d.fps)});mark.setAttribute('aria-label',mark.title);
+  lane.append(mark)
+ }
+}
 function renderShots(){
  if(!d)return;
  const original=shownOriginal=originalFraming();
@@ -2933,6 +3014,7 @@ function renderShots(){
   const durEl=document.createElement('small');durEl.textContent=dur.toFixed(1)+'s';
   clip.append(name,durEl);
   lane.append(clip);
+  if(fullSplit&&!singleShot)markViews(lane);
   renderInspector();updatePlayheadUI();
   return
  }
@@ -2968,6 +3050,7 @@ function renderShots(){
   };
   lane.append(clip)
  });
+ markViews(lane);
  shots.forEach(([frame],i)=>{
   if(!i)return;
   const handle=document.createElement('div');handle.className='tl-handle';
@@ -3088,8 +3171,15 @@ $('#fullSplitBtn').onclick=()=>{
  changeShots()
 };
 $('#reset').onclick=()=>{fullSplit=false;
- d.views.forEach((v,i)=>{v.frame=d.layouts?.[i]?.frame??v.frame});
- shots=autoShotsFor(d);selectedShot=0;follow=true;changeShots()};
+ const merged=d.layouts&&d.layouts.length!==d.views.length;
+ if(!merged)d.views.forEach((v,i)=>{v.frame=d.layouts?.[i]?.frame??v.frame});
+ shots=autoShotsFor(d);
+ if(merged)shots=shots.map(([frame,side])=>{
+  // Automatic shots count the seats of their own layout.
+  const seat=side===2?-1:matchSeats(d.layouts.findLast(l=>l.frame<=frame),layoutAt(frame))[speakerIndex(side)];
+  return [frame,seat>=0?speakerMode(seat):side]
+ }).filter((s,i,all)=>!i||s[1]!==all[i-1][1]||d.views.some(v=>v.frame===s[0]));
+ selectedShot=0;follow=true;changeShots()};
 $('#removeShotBtn').onclick=()=>removeShot(selectedShot);
 $('#split').onclick=()=>{
  if(fullSplit)return;
