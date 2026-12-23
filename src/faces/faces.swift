@@ -47,7 +47,6 @@ func extractAudioFeatures(asset: AVAsset, count: Int) -> [[Double]] {
     }
     guard samples.count >= 512 else { return [] }
 
-    // FFT setup (512 samples = 32ms at 16kHz)
     let nFFT = 512
     let half = nFFT / 2
     let log2n = vDSP_Length(9)
@@ -57,7 +56,6 @@ func extractAudioFeatures(asset: AVAsset, count: Int) -> [[Double]] {
     var window = [Float](repeating: 0, count: nFFT)
     vDSP_hann_window(&window, vDSP_Length(nFFT), Int32(vDSP_HANN_NORM))
 
-    // 26 Mel triangular filters from 100 Hz to 7600 Hz
     func hzToMel(_ f: Double) -> Double { 2595.0 * log10(1.0 + f / 700.0) }
     func melToHz(_ m: Double) -> Double { 700.0 * (pow(10.0, m / 2595.0) - 1.0) }
     let nFilters = 26
@@ -90,7 +88,6 @@ func extractAudioFeatures(asset: AVAsset, count: Int) -> [[Double]] {
         }
     }
 
-    // Speech band bins: 250 Hz .. 3500 Hz
     let speechLo = max(1, Int(floor(250.0 * Double(nFFT) / pcmRate)))
     let speechHi = min(half - 1, Int(ceil(3500.0 * Double(nFFT) / pcmRate)))
 
@@ -126,12 +123,10 @@ func extractAudioFeatures(asset: AVAsset, count: Int) -> [[Double]] {
             }
         }
 
-        // Speech band log-energy
         var bandPower = 0.0
         for b in speechLo...speechHi { bandPower += Double(mags[b]) }
         let speechEnergy = log(1e-8 + bandPower / Double(speechHi - speechLo + 1))
 
-        // Log Mel energies
         var melLog = [Double](repeating: 0, count: nFilters)
         for fIdx in 0..<nFilters {
             var e = 0.0

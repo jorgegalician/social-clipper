@@ -7,10 +7,8 @@ const match = html.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(match, 'Expected inline <script> block in the bundled page');
 const scriptSrc = match[1];
 
-// 1. Validate JS syntax using vm.Script
 new vm.Script(scriptSrc, { filename: 'studio.html' });
 
-// 2. Build a minimal DOM stub so we can execute and test studio.html's pure state logic
 const elements = new Map();
 function makeEl(id = '') {
   const el = {
@@ -123,7 +121,6 @@ const ctx = {
 };
 ctx.globalThis = ctx;
 
-// Strip trailing init() call so tests drive state deterministically
 const runnable = scriptSrc.replace(/\ninit\(\);?\s*$/, '\n');
 assert.notEqual(runnable, scriptSrc, 'Expected trailing init() to be stripped');
 vm.runInNewContext(runnable + `
@@ -176,12 +173,10 @@ const api = ctx.__test;
 documentStub.querySelector('#shade').hidden=true;
 const plain = v => JSON.parse(JSON.stringify(v));
 
-// Test A: EN and ES localization key parity
 const enKeys = Object.keys(api.STRINGS.en).sort();
 const esKeys = Object.keys(api.STRINGS.es).sort();
 assert.deepEqual(esKeys, enKeys, 'STRINGS.en and STRINGS.es keys must match exactly');
 
-// Test B: fullSplit + follow=false preview/export parity
 api.setState({
   d: { marked: false, frames: 120, fps: 24, w: 1080, h: 1920, pan: 0, centers: [0.31, 0.69], faceY: [0.24, 0.30], shots: [[0, 0]], splitShots: [[0, 0]], coverage: [] },
   shots: [[0, 0]],
@@ -192,7 +187,7 @@ api.setState({
 assert.equal(api.effectiveModeAt(50).kind, 'split', 'Preview must show split when fullSplit is on');
 assert.equal(api.cuts()[0][1], 'split', 'Export cuts must emit split when fullSplit is on');
 
-// Test C: coverage is applied in autoShotsFor, but manual edits override it
+// coverage is applied in autoShotsFor, but manual edits override it
 const metaWithCov = {
   marked: true, frames: 120, fps: 24, w: 1080, h: 1920, pan: 0,
   centers: [0.31, 0.69], faceY: [0.25, 0.29],
@@ -201,46 +196,41 @@ const metaWithCov = {
 api.setState({ d: metaWithCov, config: { allowSplit: true }, fullSplit: false, follow: true });
 const autoShots = plain(api.autoShotsFor(metaWithCov));
 assert.deepEqual(autoShots, [[0, 0], [24, 1], [96, 0]], 'Auto shots should incorporate coverage runs');
-// Now user manually sets the middle shot back to Left (0)
 api.setState({ shots: [[0, 0], [24, 0], [96, 0]], follow: true, fullSplit: false });
 assert.equal(api.effectiveModeAt(48).center, 0.31, 'Manual Left choice must override auto coverage in preview');
 assert.deepEqual(plain(api.cuts()), [[0, 0.31]], 'Manual Left choice must override auto coverage in exported cuts');
 
-// Test D: marked=true with follow=false produces consistent single-shot preview & cuts (no surprise coverage cuts)
+// marked=true with follow=false produces consistent single-shot preview & cuts (no surprise coverage cuts)
 api.setState({ d: metaWithCov, shots: [[0, 0]], follow: false, fullSplit: false });
 assert.equal(api.effectiveModeAt(48).center, 0.31);
 assert.deepEqual(plain(api.cuts()), [[0, 0.31]]);
 
-// Test E: allowSplit=false ignores splitShots
 const metaWithSplit = { ...metaWithCov, coverage: [], shots: [[0, 0], [48, 1]], splitShots: [[0, 0], [48, 2]] };
 api.setState({ config: { allowSplit: false } });
 assert.deepEqual(plain(api.autoShotsFor(metaWithSplit)), [[0, 0], [48, 1]]);
 api.setState({ config: { allowSplit: true } });
 assert.deepEqual(plain(api.autoShotsFor(metaWithSplit)), [[0, 0], [48, 2]]);
 
-// Test F: group() never produces inverted end <= start on overlapping timestamps
 const grouped = plain(api.group([[1.0, 1.2, 'Hello.'], [0.9, 1.1, 'World.']]));
 for (const g of grouped) {
   assert.ok(g.end > g.start, `Expected end > start, got ${g.start}..${g.end}`);
 }
 
-// Test G: sanitizeShots recovers from corrupt saved shots
 assert.deepEqual(plain(api.sanitizeShots([['bad', 9], [-5, 1]], 100)), [[0, 0]]);
 assert.deepEqual(plain(api.sanitizeShots([[10, 1], [50, 2], [20, 0]], 100)), [[0, 1], [50, 2]]);
 
-// Test H: captionFrameKey deduplicates blank and settled frames
 api.setState({ groups: [{ start: 1.0, end: 2.0, text: 'Hola', at: [1.0] }], index: 0 });
 assert.equal(api.captionFrameKey(0.1), 'blank');
 assert.equal(api.captionFrameKey(0.5), 'blank');
 assert.equal(api.captionFrameKey(1.5), api.captionFrameKey(1.8), 'Settled frames should share cache key');
 assert.notEqual(api.captionFrameKey(1.02), api.captionFrameKey(1.08), 'Animating frames should have distinct keys');
 
-// Test I: applyCoverage merges coverage-adjacent slivers (including leading) but preserves manual short cuts outside coverage
+// applyCoverage merges coverage-adjacent slivers (including leading) but preserves manual short cuts outside coverage
 assert.deepEqual(plain(api.applyCoverage([[0, 0], [100, 1]], [[103, 180, 0]], 200, 24)), [[0, 0], [180, 1]]);
 assert.deepEqual(plain(api.applyCoverage([[0, 0]], [[3, 180, 1]], 200, 24)), [[0, 1], [180, 0]]);
 assert.deepEqual(plain(api.applyCoverage([[0, 0], [10, 1], [14, 0]], [[100, 180, 1]], 200, 24)), [[0, 0], [10, 1], [14, 0], [100, 1], [180, 0]]);
 
-// Test J: pending debounced save flushes BEFORE load() switches timelines and load completes cleanly
+// pending debounced save flushes BEFORE load() switches timelines and load completes cleanly
 sentMessages.length = 0;
 api.setState({
   d: { id: ['p1', 'tlA'], key: 'keyA', marked: false, frames: 120, fps: 24, w: 1080, h: 1920, pan: 0, centers: [0.31, 0.69] },
@@ -400,7 +390,6 @@ for (const platform of ['reels', 'tiktok', 'shorts']) {
   }
 }
 
-// Test K: lock() and setProgress() toggle spinners, overlay, and progress bar
 api.lock(true);
 assert.equal(documentStub.querySelector('#statusSpinner').hidden, false, 'Footer spinner must be visible while busy');
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, false, 'Loading overlay must be visible while busy');
@@ -418,7 +407,7 @@ assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer 
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Loading overlay must hide when idle');
 assert.equal(documentStub.querySelector('#loadingProgress').hidden, true, 'Progress bar must reset when idle');
 
-// The MP4 supplies both sound and the clock, even after seeking or a short preview.
+// Without decoded preview sound, the video element supplies both sound and the clock, even after seeking.
 const video = documentStub.querySelector('#vA');
 video.pause = () => { video.paused = true; };
 video.play = async () => {
@@ -528,7 +517,6 @@ await api.playFrom(1);
 assert.equal(documentStub.querySelector('#play').dataset.icon, 'play');
 assert.equal(documentStub.querySelector('#status').className, 'error');
 
-// Gallery thumbnails animate continuously whenever visible in the app (no hover needed).
 api.tab(false);
 api.gallery();
 const galleryEl = documentStub.querySelector('#gallery');
@@ -543,7 +531,6 @@ pendingRaf(nowMs);
 assert.ok(firstCanvas.drawCount > drawsBefore, 'Gallery thumbnail must redraw as time advances without hover');
 assert.ok(api.galleryState().rafId > 0, 'Gallery animation loop must reschedule itself');
 
-// Switching away from Styles tab pauses the gallery loop; returning resumes it.
 api.tab(true);
 assert.equal(api.galleryState().rafId, 0, 'Gallery animation must stop on Transcript tab');
 assert.equal(documentStub.querySelector('.options').hidden, true, 'Style options must hide on Transcript tab');
@@ -555,7 +542,6 @@ api.tab(false);
 assert.equal(documentStub.querySelector('.options').hidden, false, 'Style options must show on Styles tab');
 assert.ok(api.galleryState().rafId > 0, 'Gallery animation must resume on Styles tab');
 
-// Locking (busy overlay / export) and document visibility pause and resume the loop.
 api.lock(true);
 assert.equal(api.galleryState().rafId, 0, 'Gallery animation must pause while busy');
 api.lock(false);
@@ -598,7 +584,6 @@ assert.equal(api.effectiveModeAt(48).center,.55);
 assert.equal(api.effectiveModeAt(96).kind,'split');
 assert.equal(groupClip.layouts[1].centers.length,3);
 
-// Test L: customizable double-shot labels reflect names, order, and P1/P2 fallbacks
 const pairClip = {
   ...metaWithCov,
   fps: 30,
@@ -624,7 +609,7 @@ assert.equal(api.effectiveModeAt(60).bottom, 0.17);
 assert.equal(api.effectiveModeAt(90).top, 0.17);
 assert.equal(api.effectiveModeAt(90).bottom, 0.41);
 
-// Test M: per-person manual reframing applies to all shots of that person across the clip, persists, and resets
+// per-person manual reframing applies to all shots of that person across the clip, persists, and resets
 const reframeClip = {
   ...metaWithCov,
   fps: 30,
@@ -676,15 +661,12 @@ assert.ok(api.seatCropY(reframeClip.views[0], 0) < 0.45 && api.seatCropY(reframe
 api.setSeatPosition(reframeClip.views[0], 0, 0.24, 0.38);
 assert.equal(api.isSeatReframed(reframeClip.views[0], 0), true);
 assert.equal(api.isSeatReframed(reframeClip.views[0], 1), false);
-// Both shot 0 (frame 0) and shot 2 (frame 120) reflect person 0's reframing; shot 1 keeps person 1 unzoomed.
 assert.deepEqual(plain(api.cuts()), [[0, 0.24, 1.8, 0.38], [60, 0.7], [120, 0.24, 1.8, 0.38]]);
 
-// Follow=false on a marked clip still exports the reframed single shot.
 api.setState({ follow: false });
 assert.deepEqual(plain(api.cuts()), [[0, 0.24, 1.8, 0.38]]);
 api.setState({ follow: true });
 
-// Draft save + reload preserves per-person zoom and vertical framing.
 const savedReframe = plain(api.edits());
 const reloadedReframe = { ...reframeClip, saved: savedReframe };
 reloadedReframe.views = api.restoreLayouts(reloadedReframe);
@@ -698,12 +680,10 @@ assert.deepEqual(plain(api.cuts()), [[0, 0.24, 1.8, 0.38], [60, 0.7], [120, 0.24
 const badZoomClip = { ...reframeClip, saved: { ...savedReframe, layouts: [{ ...savedReframe.layouts[0], zooms: [9.9, 1] }] } };
 assert.equal(api.seatZoom(api.restoreLayouts(badZoomClip)[0], 0), 1);
 
-// Resetting person 0 restores automatic framing while leaving shots intact.
 api.resetSeatFraming(reloadedReframe.views[0], 0);
 assert.equal(api.isSeatReframed(reloadedReframe.views[0], 0), false);
 assert.deepEqual(plain(api.cuts()), [[0, 0.3], [60, 0.7], [120, 0.3]]);
 
-// Test N: output name shows greyed-out default placeholder "SC YYYY-MM-DD HH-MM-SS" and preserves user-typed names
 assert.equal(api.defaultOutputName(new Date(2026, 11, 21, 9, 5, 3)), 'SC 2026-12-21 09-05-03');
 documentStub.querySelector('#auto').checked = true;
 documentStub.querySelector('#videoOut').checked = false;
@@ -752,7 +732,7 @@ api.setState({ d: { ...reframeClip, frames: 180, fps: 30 } });
 assert.equal(api.maxTimelineZoom(), 8);
 api.setTimelineZoom(1);
 
-// Test O: split panels have no half-video limit (full-frame width and cross-midpoint panning)
+// split panels have no half-video limit (full-frame width and cross-midpoint panning)
 const splitClip = {
   ...metaWithCov,
   fps: 30,
@@ -781,7 +761,6 @@ api.setSplitPanel(splitClip.views[0], 1, { x: 0.22, y: 0.40, zoom: 1.1 });
 assert.equal(api.splitPanelState(splitClip.views[0], 0).x, 0.78);
 assert.equal(api.splitPanelState(splitClip.views[0], 1).x, 0.22);
 assert.deepEqual(plain(api.cuts()), [[0, 'split', 0.78, 0.22, 1.2, 0.35, 0.4, 1.1]]);
-// Centering directly on the midpoint (0.5) at base zoom works with no seam clamp.
 api.setSplitPanel(splitClip.views[0], 0, { x: 0.5, y: 0.28, zoom: 0.5 });
 assert.equal(api.splitPanelState(splitClip.views[0], 0).x, 0.5);
 api.resetSplitPanel(splitClip.views[0], 0);
@@ -797,7 +776,6 @@ assert.equal(api.splitBaseZoom(), 1);
 delete video.videoWidth;
 delete video.videoHeight;
 
-// Test P: clicking a shot in the timeline seeks without pausing when playing, and stays paused when paused
 const shotClickClip = {
   ...metaWithCov,
   fps: 30,
@@ -819,12 +797,10 @@ video.currentTime = 0;
 api.renderShots();
 const tlClips = documentStub.querySelector('#tlShots').children.filter(el => el.className.startsWith('tl-clip'));
 assert.equal(tlClips.length, 3);
-// Paused: clicking shot 1 seeks to 2s and stays paused
 tlClips[1].onclick();
 assert.equal(api.playbackState().playing, false, 'Clicking shot while paused must stay paused');
 assert.equal(api.playbackState().selectedShot, 1);
 assert.equal(api.playbackState().playhead, 2);
-// Playing: clicking shot 2 seeks to 4s and keeps playing
 await api.playFrom(0.5);
 assert.equal(api.playbackState().playing, true);
 tlClips[2].onclick();
@@ -837,7 +813,6 @@ assert.equal(video.paused, false, 'Video element must remain playing after click
 assert.equal(video.currentTime, 4, 'Video element must seek to clicked shot start');
 api.pausePlayer();
 
-// Test Q: Space presses a focused button instead of playing. Backspace on a slider keeps the shot.
 const keydown = (key, el) => {
   documentStub.activeElement = el;
   for (const fn of ctx.window.listeners.keydown) fn({ key, code: key === ' ' ? 'Space' : key, preventDefault() {}, stopImmediatePropagation() {} });
@@ -858,7 +833,7 @@ keydown(' ', { tagName: 'BUTTON', matches: () => false });
 assert.equal(api.playbackState().playing, true, 'Space after a mouse click still plays');
 api.pausePlayer();
 
-// Test R: every caption frame is sent once, grouped by picture, and Cancel names its job.
+// every caption frame is sent once, grouped by picture, and Cancel names its job.
 api.setState({ d: { ...shotClickClip, id: ['p', 't'], key: 'k', frames: 600, words: [] }, shots: [[0, 0]],
   groups: [{ start: 1, end: 2, text: 'Hola', at: [1] }], index: 0, singleShot: false, fullSplit: false });
 documentStub.querySelector('#captions').checked = true;
@@ -901,7 +876,7 @@ assert.equal(documentStub.querySelector('#status').textContent, 'Disk problem');
 assert.deepEqual([sentMessages.at(-1).action, sentMessages.some(m => m.action === 'finish')], ['cancel', false]);
 ctx.fetch = store;
 
-// Test V: two views of one camera shot can be merged. Frame 30 is a view change inside the first shot.
+// two views of one camera shot can be merged. Frame 30 is a view change inside the first shot.
 const viewClip = views => {
   const clip = { ...shotClickClip, id: ['p', 't'], key: 'k', marked: true, frames: 300, fps: 30, words: [], coverage: [],
     centers: [.17, .41, .85], faceY: [.3, .2, .2], layouts: views.map(v => ({ frame: v.frame, centers: [...v.centers], faceY: v.centers.map(() => .2) })),
@@ -946,7 +921,7 @@ for (const [name, ids, centers, side] of [['', [0, 2, 1], [.17, .85, .41], 3], [
   assert.deepEqual(plain(api.shots()), side === null ? [[0, 0]] : [[0, 0], [30, side]]);
 }
 
-// Test S: cancelling a load keeps the open clip. Cancelling a video export names the timeline already made.
+// cancelling a load keeps the open clip. Cancelling a video export names the timeline already made.
 const statusText = () => documentStub.querySelector('#status').textContent;
 const respond = replies => { ctx.window.webkit.messageHandlers.studio.postMessage = async msg => {
   const reply = replies[msg.action];
@@ -966,7 +941,6 @@ respond({ list, finish: new Error('SC_CANCELLED_FORCED') });
 await api.apply(true, false);
 assert.equal(statusText(), api.STRINGS.en.cancelForced);
 
-// Test T: all interface text is used and exists in both languages.
 const strings = scriptSrc.slice(scriptSrc.indexOf('const STRINGS={'), scriptSrc.indexOf('\n};\n', scriptSrc.indexOf('const STRINGS={')));
 const code = scriptSrc.replace(strings, '') + [...html.matchAll(/data-style-label="([^"]+)"/g)].map(m=>m[0]).join('');
 for (const [,key] of html.matchAll(/data-style-label="([^"]+)"/g)) assert.ok(key in api.STRINGS.en, key);

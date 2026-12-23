@@ -1,4 +1,4 @@
-"""Resolve Studio bridge. Only new duplicate timelines receive tracks."""
+"""Resolve Studio bridge. Edits go to a new or duplicated timeline, never to the original."""
 import sys, os, re, json, signal, subprocess, time, hashlib, uuid, traceback, tempfile
 from datetime import date
 from pathlib import Path
@@ -616,7 +616,6 @@ def apply(d):
 CAPTION_NAME=re.compile(r'Captions-[0-9A-F]{8}\.mov')
 
 def reel_media():
-    """Return the movies that saved Reels link to, by name."""
     return {f.name:f for f in ROOT.glob('*.mov') if CAPTION_NAME.fullmatch(f.name) or render.RANGE_NAME.fullmatch(f.name)}
 
 def read_media():

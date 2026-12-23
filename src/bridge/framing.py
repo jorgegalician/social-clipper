@@ -249,7 +249,6 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None, *, edits=(), 
                         val *= (1.0 + 0.40 * c)
             vis[s][i] = val
 
-    # Compute speech activity once in O(N + W) via two-pointer sweep over sorted words.
     sorted_words = sorted(words, key=lambda w: w[0]) if words else []
     in_speech_mask = [True] * n
     if sorted_words:
@@ -305,7 +304,6 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None, *, edits=(), 
                 ascore = [sum(raw_a[max(0, i - rad):min(n, i + rad + 1)]) /
                           max(1, min(n, i + rad + 1) - max(0, i - rad)) for i in range(n)]
 
-    # Fuse visual + audio scores per tick.
     base_aud_w = min(0.42, 0.30 * aud_sep) if aud_sep >= 0.45 else 0.0
     scores = []
     for i in range(n):

@@ -108,7 +108,6 @@ function splitReframeControls(box,view,seats){
  const activeLabel=tr(activeSlot?'bottomPerson':'topPerson')+' · '+(activeId!=null?personShortName(activeId):'');
  const otherLabel=tr(activeSlot?'topPerson':'bottomPerson')+' · '+(otherId!=null?personShortName(otherId):'');
 
- // Interactive wide video frame with draggable & corner-resizable split crop box.
  const srcWrap=document.createElement('div');srcWrap.className='split-source';
  const wide=document.createElement('canvas');wide.className='split-wide';wide.width=640;wide.height=360;
  const overlay=document.createElement('div');overlay.className='split-overlay';

@@ -246,7 +246,6 @@ func verifyHost() throws {
     func message(_ work: () throws -> Void) -> String? {
         do { try work(); return nil } catch { return error.localizedDescription }
     }
-    // Space
     let light = spaceEstimate(frames: 300, fps: 30, w: 1080, h: 1920, captions: true, timeline: false, video: true, codec: "h264", rate: 8000)
     let heavy = spaceEstimate(frames: 300, fps: 30, w: 1080, h: 1920, captions: true, timeline: true, video: true, codec: "prores", rate: 0)
     check(light.0 == 21_000_000 && light.1 == 10_000_000 && heavy.0 == 360_000_000 && heavy.1 == 270_000_000, "space estimate \(light) \(heavy)")
@@ -257,7 +256,6 @@ func verifyHost() throws {
     check(message { try requireSpace([(disk, 1_000_000_000), (same, 900_000_000)]) }?.contains("Disk") == true, "one volume must hold both files")
     check(message { try requireSpace([(disk, 1_000_000_000), (other, 200_000_000)]) }?.contains("Card") == true, "full export volume")
     check((volume(for: root.path + "/missing/folder")?.free ?? 0) > 0, "free space of a folder that does not exist yet")
-    // Clearing previews
     let drafts = root.appendingPathComponent("Drafts")
     let keep = ["words.json", "edits.json", "clip.json"], drop = ["preview-v2.wav", "preview-v4.mp4", ".preview-v4.ab.mp4", "preview-v4-panels.json", "motion-v3.json"]
     for key in ["probe-old", "probe-open"] {

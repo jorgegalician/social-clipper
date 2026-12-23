@@ -98,7 +98,6 @@ function renderShots(){
  $('#tlTrack').style.width=(tlZoom*100)+'%';
  const dur=clipDur();
  renderRuler(true);
- // Speech word blocks
  const speech=$('#tlSpeech'),rebuild=shownWords!==d.words;
  if(rebuild){speech.replaceChildren();shownWords=d.words}
  for(const w of rebuild&&d.words||[]){
@@ -107,7 +106,6 @@ function renderShots(){
   bar.style.width=Math.max(0.25,((w[1]-w[0])/dur)*100)+'%';
   speech.append(bar)
  }
- // Shot blocks & draggable crossover handles
  const lane=$('#tlShots');lane.replaceChildren();shownClipState=null;
 
  if(singleShot||fullSplit||original){

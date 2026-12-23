@@ -255,7 +255,6 @@ class BridgeTests(unittest.TestCase):
             media = FakeMediaItem(src_file, fps=24.0, res='1920x1080')
             tl = FakeTimeline('orig', 'My Reel', fps='24', w=1080, h=1920, clips=[FakeClip(0, 48, 0, 48, media)])
             proj = FakeProject([tl])
-            # Simulate user switching back to original timeline during ImportMedia
             pool = FakePool(proj, switch_on_import=tl)
             fake_r = mock.Mock(SCALE_FILL=1)
 
@@ -269,7 +268,6 @@ class BridgeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     bridge.apply(payload)
 
-            # Original timeline must be restored, untouched, and failed copy + clip deleted
             self.assertIs(proj.GetCurrentTimeline(), tl)
             self.assertEqual(len(pool.deleted), 1)
             self.assertEqual(len(pool.deleted_clips), 1)
@@ -536,16 +534,13 @@ class BridgeTests(unittest.TestCase):
                  mock.patch.object(bridge, 'pool', pool, create=True), \
                  mock.patch.object(bridge.render, 'default_name', return_value='SC 2026-12-21 20-38-28'):
                 cur = bridge.describe(marked=False)
-                # Explicit custom name that does not collide is used verbatim.
                 res1 = bridge.apply(dict(cur, timelineName='My Custom Reel', style='Headline', cuts=[]))
                 self.assertEqual(res1['name'], 'My Custom Reel')
 
-                # Explicit custom name that already exists gets a numeric suffix.
                 proj.SetCurrentTimeline(orig)
                 res2 = bridge.apply(dict(cur, timelineName='Guest Quote', style='Headline', cuts=[]))
                 self.assertEqual(res2['name'], 'Guest Quote 2')
 
-                # Missing or blank timelineName falls back to SC YYYY-MM-DD HH-MM-SS and avoids collisions.
                 proj.SetCurrentTimeline(orig)
                 res3 = bridge.apply(dict(cur, timelineName='   ', style='Headline', cuts=[]))
                 self.assertEqual(res3['name'], 'SC 2026-12-21 20-38-28 2')
@@ -787,7 +782,6 @@ class MediaTests(unittest.TestCase):
         return item
 
     def open(self, uid, timelines, pool=()):
-        """Open a project whose timelines are {name: clips}."""
         items = [FakeTimeline(name, name, clips=clips) for name, clips in timelines.items()]
         proj = FakeProject(items or [None])
         proj._timelines = items

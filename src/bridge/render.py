@@ -171,7 +171,6 @@ def range_path(root,name):
     return next((f for f in (root/name,root/'Ranges'/name) if f.is_file()),None)
 
 def audio_levels(path):
-    """Return the average level of every 100 ms."""
     raw=subprocess.check_output([media_tool('ffmpeg'),'-nostdin','-v','error','-i',str(path),
                                  '-map','0:a:0','-ac','2','-ar','8000','-f','s16le','-'])
     samples=array.array('h',raw)
@@ -213,7 +212,6 @@ def range_name(store,path,levels):
     raise ValueError('Too many versions of one range.')
 
 def render_range(b,frames,fps,w,h):
-    """Flatten the marked range to one file and return its path."""
     p,r,preset=b.p,b.r,PRESETS['prores']
     b.require(not quick_export_busy(p),'Wait for the current render to finish.')
     b.require(preset in p.GetQuickExportRenderPresets(),'That Quick Export preset is unavailable.')
@@ -370,7 +368,6 @@ def prores_hq(w, h):
 
 
 def color_filters(path):
-    """Return input tagging and Rec.709 conversion filters for a camera file."""
     raw = subprocess.check_output([media_tool('ffprobe'),'-v','error','-select_streams','v:0','-show_entries',
                                    'stream=pix_fmt,color_space,color_transfer,color_primaries','-of','json',str(path)])
     info = (json.loads(raw).get('streams') or [{}])[0]

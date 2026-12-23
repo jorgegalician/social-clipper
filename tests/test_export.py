@@ -68,7 +68,6 @@ class OutputTests(unittest.TestCase):
                 {'codec_type':'audio','duration':'1.000'},
             ],'prores')
 
-        # Wrong or missing ProRes tag (even with HQ profile) fails
         for bad_tag in ('apco', ''):
             with self.subTest(tag=bad_tag), self.assertRaises(ValueError):
                 run_probe([
@@ -133,7 +132,6 @@ class OutputTests(unittest.TestCase):
                                       'filename':None,'exportDir':str(bad_dir)})
             save_mock.assert_not_called()
 
-            # Failed render with filename=None cleans up staging folder
             out_dir=root/'out'
             with self.assertRaises(ValueError):
                 render.export(fake_b,{'id':['p1','tl1'],'marked':False,'record':0,'frames':30,
@@ -142,7 +140,6 @@ class OutputTests(unittest.TestCase):
             save_mock.assert_called_once()
             self.assertEqual(list((root/'Exports').iterdir()),[])
 
-            # Publish failure preserves the completed staging folder
             def make_render(_preset,info):
                 (Path(info['TargetDir'])/'Reel.mp4').write_bytes(b'ok')
                 return {'JobStatus':'Render Complete'}
@@ -157,7 +154,6 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(len(kept),1)
             self.assertTrue((kept[0]/'Reel.mp4').is_file())
 
-            # Interrupted status poll preserves active render staging folder
             project.RenderWithQuickExport.side_effect=None
             project.RenderWithQuickExport.return_value={'JobStatus':'Rendering'}
             project.GetRenderWithQuickExportStatus.side_effect=RuntimeError('ipc drop')
@@ -195,7 +191,6 @@ class OutputTests(unittest.TestCase):
                                               codec='h264',rate=0,filename='x',exportDir=str(root/'out')))
                 project.StopRendering.assert_called_once()
                 fake_b.progress.assert_called_with(.4)
-                # Never delete a folder Resolve is still writing to.
                 self.assertEqual(len(list((root/'Exports').iterdir())),int(ignores))
 
     @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(),'requires FFmpeg')

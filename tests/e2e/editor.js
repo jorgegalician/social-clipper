@@ -46,7 +46,6 @@ async function verifyEditor(check, wait, report) {
   check(!$('#refresh'),'removed redundant refresh button');
   check(getComputedStyle($('#source')).webkitAppearance==='none'||getComputedStyle($('#source')).appearance==='none','styled dropdowns');
   check(follow && !$('#follow'),'automatic speaker tracking');
-  // An existing vertical Reel shows its Resolve framing until another is chosen.
   d.marked=false;d.framing=[.7,1,.5];follow=false;redraw(true);
   const originalBlocks=[...document.querySelectorAll('.tl-clip strong')].map(x=>x.textContent);
   check(originalBlocks.length===1 && originalBlocks[0]===tr('originalFraming') && $('#split').disabled,'original framing block');
@@ -88,7 +87,6 @@ async function verifyEditor(check, wait, report) {
     $('.confirmRemove')?.click();
   }
   check(available(layoutAt(0)).length===2,'exclude manual speakers');
-  // Test per-person manual reframing (crop overlay, live preview of reframed person, zoom/pan pixels, and reset).
   await jump(.5,'left');
   const baseLeft=checkShot(check,'left');
   const beforeBrowse=JSON.stringify(cuts());
@@ -100,7 +98,7 @@ async function verifyEditor(check, wait, report) {
   $('.reframe-done').click();
   document.querySelectorAll('#peopleList .placePerson')[1].click();
   check(!$('#cropOverlay').hidden && !$('#reframeBar').hidden && !$('#reframeBadge').hidden,'reframe overlay visible');
-  checkShot(check,'right'); // live preview switches to Person 2 while reframing them
+  checkShot(check,'right');
   $('.reframe-done').click();
   check($('#cropOverlay').hidden && $('#reframeBar').hidden && $('#reframeBadge').hidden,'reframe overlay closed');
   checkShot(check,'left');
@@ -120,8 +118,6 @@ async function verifyEditor(check, wait, report) {
   check($('#split').disabled && cuts().length===1 && cuts()[0][1]==='split','full split');
   const baseSplit=checkShot(check,'split');
   check(!$('#splitZoom') && cuts()[0][4]===.5,'automatic split panel geometry');
-  // Adjust top split panel directly on the wide video crop box (corner resize + drag across midpoint)
-  // without changing individual speaker framing.
   $('.openReframe').click();
   check(!$('#people').hidden && $('#framing').hidden,'split opens in Framing');
   const splitWide=$('.split-reframe .split-wide');
