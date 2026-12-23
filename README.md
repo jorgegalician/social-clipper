@@ -108,7 +108,7 @@ The section between I and O can contain cuts, several cameras, B-roll, titles, s
 - Cancelling a load discards the new render. Resolve may finish rendering first. If it is still busy after seven seconds, wait for Quick Export to finish before loading again. The next multi-clip load removes leftover temporary files.
 - Loading an unchanged section finds the same draft, even though Resolve renders it again.
 - Framing uses the edit points to find who is visible in each camera angle. A close-up of one person follows that person.
-- The file takes about 1.4 GB per minute at 1080p and 30 fps, and four times that in 4K. Once a Reel uses it, it stays in `~/Movies/Social Clipper` as `Range-….mov`. Keep it with the project. Only the latest unused one is kept, in `Ranges`, and **Settings → Preview files** can clear it.
+- The file takes about 1.4 GB per minute at 1080p and 30 fps, and four times that in 4K. Once a Reel uses it, it stays in `~/Movies/Social Clipper` as `Range-….mov`. Keep it with the project. Only the latest unused one is kept, in `Ranges`, and **Settings → Preview files** can clear it. After you delete a Reel, see [Reel media](#reel-media).
 - Resolve moves to the Edit page if you were on Fusion, Color, Fairlight or Deliver. It may switch pages briefly to restore sound, because Resolve 21.1 renders the open timeline silently after a transcription.
 
 ## Scope
@@ -116,6 +116,18 @@ The section between I and O can contain cuts, several cameras, B-roll, titles, s
 Mark a section with speech. When one normal-speed camera clip covers all of it, the Reel uses the original camera audio and video directly. Additional audio, effects and grading from the episode timeline are not copied in that case. Use a project with the same frame rate as its source timeline. Framing estimates who is talking from mouth movement and transcript timing. Use clearly separated seated speakers in a wide shot. Group framing follows sustained lip movement and detects persistent changes in seating. Check suggested identities after camera changes. People crossing, stacked grids and moving cameras may need manual corrections. Check cuts around laughter, overlapping voices, profile views and pauses. Transcription can mishear words. Corrections persist by source range. Changing the word count redistributes timing within a phrase. **Transcribe again** in **Transcript** runs speech recognition again and replaces every line. Undo restores your corrections.
 
 Keep the .mov files under ~/Movies/Social Clipper. Resolve links to them. Drafts there include a local video preview and timeline-specific edits. A 24-second Reel used about 110 MB per style. **Settings → Preview files** shows the space used by previews of other clips and clears them. They are rebuilt when you load the clip again. Transcripts, edits and caption movies are kept. Video-only exports use a temporary caption overlay (a strip for presets, a full frame for custom placement) that is deleted afterwards. To archive or move the project, include the overlay media.
+
+### Reel media
+
+Caption movies and rendered sections stay after you delete a Reel, because another project may link to them. **Settings → Reel media** shows their total size in three groups:
+
+- **In use:** a Resolve project uses the file. Each file shows the timelines, the project and the date of the last check.
+- **No longer used:** the file was used before, and every project that used it has been checked again without finding it. **Move to Trash…** asks first, then checks the open project once more.
+- **Unknown:** no project is recorded. Files from older versions start here. Open each project that may use them in Resolve, then reopen Settings.
+
+The app checks the project open in Resolve when you load a clip, save a Reel or open Settings. It only reads from Resolve and never switches projects. Records are kept in `~/Movies/Social Clipper/media.json`. If that file is lost, everything becomes Unknown and nothing is deleted. The app never empties the Trash.
+
+It cannot see copies or backups of a project, or know that you closed a project without saving. If you delete a whole project, its files stay In use, because it cannot be checked again. Use **Show in Finder** to remove them yourself.
 
 ## Using the Mac app
 
@@ -187,6 +199,7 @@ The editor probe compiles the checkout's Swift host with `VERIFICATION`. Drafts 
 | Playback | Captured tones with unrelated applications filtered out, startup delay, clicks (sample steps above 0.015), mid-tone dropouts and distortion (at most one block above 25% residual), pause between ticks, resume, ruler drag, immediate and 100 ms ruler clicks during playback (visible marker during the press, mouse-down to preview pixels, motion and captured tone, release time, clock sync and zero audio clicks during the transition), loop, external/media-key play and pause sync, frame callbacks, canvas draws, clocks, longest visible hold and single-frame flashes during a live speaker change, caption timing against the displayed frame, exact paused frame pixels and sub-10 ms seeks across cuts | Physical speakers and device changes need a separate check |
 | Cancel, progress and quitting | A real child process reports progress and stops on Cancel, a stuck helper is killed, a job cancelled early never starts, SIGTERM stops a local FFmpeg export without leftovers, and the last unsaved edit is written on quit | Cancelling Resolve transcription and Quick Export uses doubles. The quit confirmation needs a manual check |
 | Storage | Space estimates, shared and separate volumes, and which draft files can be cleared | Estimates come from sample captions and typical bitrates |
+| Reel media | Uses recorded per project, shared renders, duplicated timelines, audio, compound clips, failed reads, damaged records, saves that finish when tracking fails, the settings groups and confirmation in WebKit, and the check before the Trash | Uses Resolve doubles and a stand-in for the Trash |
 | Speaker selection | Simulated mouth movement through the production detector, including overlapping speech, plus face helper smoke test | Checks automatic timing against a frozen panel, split entry and exit around source edits, and preservation of custom cuts. Detection accuracy on real interviews needs representative footage |
 | Group framing | Synthetic two-to-three-to-four seat changes, transient faces, canvas pixels immediately before and after the two-to-three camera change and on the guest, edited guest position and cut data after reopening in a new process, and manually added third and fourth crops | Check speaker choices on real footage. Live group exports are unverified. |
 | Framing | Leftmost tab, preview a split without changing cuts, click to add, per-view identity swaps, per-person visual reframing (crop overlay, live preview, horizontal/vertical/zoom controls, reset and clip-wide application), rename, exclude, restore, reset, choose and swap split pairs with `Name / Name` or `P1 / P2` labels, new-process persistence | Automatic suggestions use seating order and lip motion. Review identity changes by hand. |

@@ -1,11 +1,13 @@
 """Resolve Studio bridge. Only new duplicate timelines receive tracks."""
 import sys, os, re, json, signal, subprocess, time, hashlib, uuid, traceback, tempfile
+from datetime import date
 from pathlib import Path
 from media_tools import media_tool
 import framing, math, render
 
 sdk = None
 r = None
+p = None
 CAPTION_TRACKS=('Social Clipper','Caption Studio')
 FRAMING_TRACKS=('SC · Framing','SC · Split Top','CS · Framing','CS · Split Top')
 
@@ -116,9 +118,9 @@ def connect():
     require(r,'Open Resolve Studio and enable local scripting under Preferences → System → General.')
     p=r.GetProjectManager().GetCurrentProject()
     require(p,'Open a Resolve project first.')
+    pool=p.GetMediaPool()
     t=p.GetCurrentTimeline()
     require(t,'Open your Reel on the Edit page.')
-    pool=p.GetMediaPool()
 
 def identify():
     return [p.GetUniqueId(),t.GetUniqueId()]
@@ -384,7 +386,8 @@ def load(marked=None):
                 if isinstance(stored,dict) and stored.get('key')==d['key'] and 'edits' in stored:d['saved']=stored['edits']
             except ValueError:
                 pass
-    d.pop('path')
+    render_name=Path(d.pop('path')).name
+    if render.RANGE_NAME.fullmatch(render_name):d['render']=render_name
     return d
 
 def place(new,media,record,first,length,ratio,track=None):
@@ -601,12 +604,107 @@ def apply(d):
             err.keep_movie=True
         raise
 
+CAPTION_NAME=re.compile(r'Captions-[0-9A-F]{8}\.mov')
+
+def reel_media():
+    """Return the movies that saved Reels link to, by name."""
+    return {f.name:f for f in ROOT.glob('*.mov') if CAPTION_NAME.fullmatch(f.name) or render.RANGE_NAME.fullmatch(f.name)}
+
+def read_media():
+    """Return the recorded uses of each file.
+
+    A file with any unreadable use is left out, so it counts as unknown and not as unused.
+    """
+    def valid(use):
+        return (isinstance(use,dict) and all(isinstance(use.get(k),str) for k in ('projectId','project','checked'))
+                and isinstance(use.get('used'),bool) and isinstance(use.get('timelines'),list)
+                and all(isinstance(x,str) for x in use['timelines']))
+    try:data=json.loads((ROOT/'media.json').read_text(encoding='utf-8'))
+    except (OSError,ValueError):return {}
+    if not isinstance(data,dict):return {}
+    return {name:entry['usedBy'] for name,entry in data.items()
+            if isinstance(entry,dict) and isinstance(entry.get('usedBy'),list) and entry['usedBy'] and all(map(valid,entry['usedBy']))}
+
+def media_uses(names):
+    """Find which files the open project uses, as {name: timeline names}. Only reads from Resolve.
+
+    Resolve returns None when a call fails. That must stop the scan, because a
+    timeline that was not read could still use a file.
+    """
+    def read(value):
+        if value is None:raise RuntimeError('Resolve did not return the project media.')
+        return value
+    uses={}
+    # Usage also counts clips inside compound clips, which the timelines do not list.
+    folders=[read(pool.GetRootFolder())]
+    while folders:
+        folder=folders.pop()
+        folders+=read(folder.GetSubFolderList())
+        for item in read(folder.GetClipList()):
+            name=Path(item.GetClipProperty('File Path') or '').name
+            if name in names and str(item.GetClipProperty('Usage') or 0)!='0':uses.setdefault(name,[])
+    for i in range(1,read(p.GetTimelineCount())+1):
+        timeline=read(p.GetTimelineByIndex(i))
+        for kind in ('video','audio'):
+            for n in range(1,read(timeline.GetTrackCount(kind))+1):
+                for clip in read(timeline.GetItemListInTrack(kind,n)):
+                    item=clip.GetMediaPoolItem()
+                    # A clip keeps its file name when its media pool item is gone.
+                    name=Path(item.GetClipProperty('File Path') or '').name if item else clip.GetName()
+                    if name in names:
+                        found=uses.setdefault(name,[])
+                        if timeline.GetName() not in found:found.append(timeline.GetName())
+    return uses
+
+def track_media():
+    """Record which files the open project uses. Records of other projects are kept."""
+    files=reel_media()
+    if not files:return
+    project,uses,known=p.GetUniqueId(),media_uses(files),read_media()
+    data={}
+    for name in sorted(files):
+        entry=[use for use in known.get(name,[]) if use['projectId']!=project]
+        # A file this project never used stays unknown.
+        if name in uses or len(entry)<len(known.get(name,[])):
+            entry.append(dict(projectId=project,project=p.GetName(),used=name in uses,timelines=uses.get(name,[]),
+                              checked=date.today().isoformat()))
+        if entry:data[name]=dict(usedBy=entry)
+    _atomic_write_text(ROOT/'media.json',json.dumps(data,ensure_ascii=False,indent=1))
+
+def media_report(args):
+    """List the files for Settings. project is None if the open project could not be checked."""
+    checked=None
+    try:
+        try:connect()
+        except ValueError:pass  # A project without timelines can still be checked.
+        if p:
+            track_media()
+            checked=p.GetName()
+    except Exception:traceback.print_exc()
+    known,files=read_media(),[]
+    for name,file in reel_media().items():
+        uses=known.get(name,[])
+        state='used' if name==args.get('open') or any(x['used'] for x in uses) else 'unused' if uses else 'unknown'
+        files.append(dict(name=name,size=file.stat().st_size,state=state,
+                          uses=[{k:x[k] for k in ('project','timelines','checked')} for x in uses if x['used'] or state=='unused']))
+    return dict(project=checked,files=sorted(files,key=lambda x:-x['size']))
+
+def reply(result,track=False):
+    """Send the result first, so a problem while tracking cannot undo a finished save or load."""
+    print(json.dumps(result),flush=True)
+    if track:
+        try:track_media()
+        except Exception:traceback.print_exc()
+
 if __name__=='__main__':
     stop_on_terminate()
     try:
         action=sys.argv[1]
         args=json.load(sys.stdin) if not sys.stdin.isatty() else {}
         if args.get('lang') in ('en','es'):LANG=args['lang']
+        if action=='media':
+            reply(media_report(args))
+            sys.exit()
         connect()
         if action=='list':result=timelines()
         elif action=='export':result=render.export(sys.modules[__name__],args)
@@ -617,7 +715,7 @@ if __name__=='__main__':
             select(args)
             result=load(True if action=='marks' else None)
         signal.signal(signal.SIGTERM,signal.SIG_IGN)  # Too late to cancel.
-        print(json.dumps(result))
+        reply(result,track=action in ('apply','load','marks'))
     except Exception as e:
         traceback.print_exc()
         err_out=dict(error=str(e))

@@ -245,6 +245,29 @@ func requireSpace(_ needs: [(Volume?, Int64)]) throws {
     }
 }
 
+/// Tests replace this, so they never fill the real Trash.
+var moveToTrash: (URL) throws -> Void = { try fm.trashItem(at: $0, resultingItemURL: nil) }
+
+/// Movies that saved Reels link to, grouped by whether a Resolve project still uses them.
+/// Checks the open project first, and moves only files that are still unused to the Trash.
+func reelMedia(open: String?, trashing names: [String] = []) throws -> Dict {
+    var args: Dict = [:]
+    args["open"] = open
+    var report = try bridge("media", args)
+    guard !names.isEmpty else { return report }
+    guard report["project"] is String else {
+        throw Failure(localized("Open a project in Resolve so these files can be checked again first.",
+                                "Abre un proyecto en Resolve para volver a comprobar estos archivos antes."))
+    }
+    report["files"] = try (report["files"] as? [Dict] ?? []).filter { file in
+        guard let name = file["name"] as? String, names.contains(name), name != open,
+              file["state"] as? String == "unused" else { return true }
+        try moveToTrash(root.appendingPathComponent(name))
+        return false
+    }
+    return report
+}
+
 /// Previews and analysis can be rebuilt. Transcripts, edits and caption movies are never listed.
 func rebuildableFiles(excluding key: String?, range: String? = nil) -> [URL] {
     // Rendered ranges move out of this folder when a Reel starts using them.
@@ -256,7 +279,7 @@ func rebuildableFiles(excluding key: String?, range: String? = nil) -> [URL] {
         ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []).filter {
             let name = $0.lastPathComponent
             return name.hasPrefix(".preview")
-                || name.hasPrefix("preview") && (name.hasSuffix(".mp4") || name.hasSuffix("-panels.json"))
+                || name.hasPrefix("preview") && [".mp4", ".wav", "-panels.json"].contains(where: name.hasSuffix)
                 || name.hasPrefix("motion") && name.hasSuffix(".json")
         }
     }
@@ -579,6 +602,15 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
             if action == "cancel" {
                 cleanupEncoder(removeMovie: true)
                 return true
+            }
+            if action == "media" || action == "trashMedia" {
+                return try reelMedia(open: meta["render"] as? String, trashing: action == "media" ? [] : m["names"] as? [String] ?? [])
+            }
+            if action == "revealMedia" {
+                let files = (m["names"] as? [String] ?? []).map { root.appendingPathComponent(($0 as NSString).lastPathComponent) }
+                    .filter { fm.fileExists(atPath: $0.path) }
+                if !files.isEmpty { DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting(files) } }
+                return !files.isEmpty
             }
             if action == "storage" || action == "clearStorage" {
                 let files = rebuildableFiles(excluding: meta["key"] as? String,

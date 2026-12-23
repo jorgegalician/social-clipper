@@ -202,6 +202,11 @@ func fixtureBridge(_ action: String, _ args: Dict) throws -> Dict {
         try json(args).write(to: root.appendingPathComponent("apply.json"), options: .atomic)
         return ["id":["test","reel"],"name":"Verified reel","marked":false,"record":0]
     case "transcribe": return try fixtureHelper(args)
+    case "media":
+        return ["project": mediaProject as Any? ?? NSNull(), "files": mediaFiles.map { name, state in
+            ["name": name, "size": 1_500_000_000, "state": state,
+             "uses": state == "unknown" ? [] : [["project": "Episode", "timelines": state == "used" ? ["Reel 1"] : [], "checked": "2026-12-22"]]]
+        }]
     case "fileOnly":
         // Swift removes this overlay once the export returns.
         guard let movie = args["movie"] as? String else { fail("missing overlay") }
@@ -210,6 +215,17 @@ func fixtureBridge(_ action: String, _ args: Dict) throws -> Dict {
         try fm.copyItem(atPath: movie, toPath: root.appendingPathComponent(band ? "band.mov" : "custom.mov").path)
         return ["file":"/tmp/Verified.mp4","name":"Verified.mp4"]
     default: throw Failure("Unexpected bridge call: \(action)")
+    }
+}
+
+/// Files that the fake project check reports. Nothing here reaches the real Trash.
+var mediaProject: String? = "Episode"
+var mediaFiles = [("Captions-0000000A.mov", "used"), ("Captions-0000000B.mov", "unused"), ("Captions-0000000C.mov", "unknown")]
+var trashed: [String] = []
+func catchTrash() {
+    moveToTrash = { url in
+        trashed.append(url.path)
+        mediaFiles.removeAll { $0.0 == url.lastPathComponent }
     }
 }
 
@@ -242,7 +258,7 @@ func verifyHost() throws {
     check((volume(for: root.path + "/missing/folder")?.free ?? 0) > 0, "free space of a folder that does not exist yet")
     // Clearing previews
     let drafts = root.appendingPathComponent("Drafts")
-    let keep = ["words.json", "edits.json", "clip.json"], drop = ["preview-v4.mp4", ".preview-v4.ab.mp4", "preview-v4-panels.json", "motion-v3.json"]
+    let keep = ["words.json", "edits.json", "clip.json"], drop = ["preview-v2.wav", "preview-v4.mp4", ".preview-v4.ab.mp4", "preview-v4-panels.json", "motion-v3.json"]
     for key in ["probe-old", "probe-open"] {
         let folder = drafts.appendingPathComponent(key)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -257,6 +273,18 @@ func verifyHost() throws {
     let ranges = rebuildableFiles(excluding: nil, range: "Range-open.mov").filter { $0.path.contains("/Ranges/") }
     check(ranges.map(\.lastPathComponent) == ["Range-old.mov"], "unused range renders \(ranges)")
     try fm.removeItem(at: store)
+    // Reel media. Only files that the new check still calls unused may be moved.
+    let files = mediaFiles, all = files.map(\.0)
+    let names = { (d: Dict) in (d["files"] as? [Dict] ?? []).compactMap { $0["name"] as? String } }
+    try check(names(reelMedia(open: nil)) == all && trashed.isEmpty, "listing Reel media moved a file")
+    try check(names(reelMedia(open: all[1], trashing: [all[1]])) == all && trashed.isEmpty, "render of the open clip")
+    mediaProject = nil
+    check(message { _ = try reelMedia(open: nil, trashing: all) } != nil && trashed.isEmpty, "Trash without a project check")
+    mediaProject = "Episode"
+    try check(names(reelMedia(open: nil, trashing: all)) == [all[0], all[2]]
+          && trashed == [root.appendingPathComponent(all[1]).path], "only unused Reel media goes to the Trash \(trashed)")
+    mediaFiles = files
+    trashed = []
     // Cancelling before start, and a helper stuck in a call that ignores the request
     let bash = URL(fileURLWithPath: "/bin/bash")
     jobs.cancel(op: "early")
@@ -267,11 +295,12 @@ func verifyHost() throws {
     check(message { _ = try runHelper(bash, ["-c", "trap '' TERM; exec 2>/dev/null; while [ $SECONDS -lt 8 ]; do :; done"], payload: ["op": "stuck"], keepMovieOnSilence: true) } == forcedCancelReply
           && Date().timeIntervalSince(began) < 5 && !jobs.running, "stuck helper")
     jobs.grace = 10
-    print("PASS disk space, preview clearing and cancelled helpers")
+    print("PASS disk space, preview clearing, Reel media and cancelled helpers")
 }
 
 func runProbe() {
     app.setActivationPolicy(.accessory)
+    catchTrash()
     let probe = Probe()
     DispatchQueue.global().asyncAfter(deadline:.now()+90) { fail("90s timeout") }
     Task { @MainActor in

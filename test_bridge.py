@@ -1,4 +1,4 @@
-import json, tempfile, unittest
+import contextlib, io, json, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 import bridge
@@ -716,6 +716,132 @@ class BridgeTests(unittest.TestCase):
                          self.assertRaisesRegex(ValueError, message):
                         bridge.describe(None)
                     render_range.assert_not_called()
+
+
+
+class MediaFolder:
+    def __init__(self, clips, folders=()): self.clips, self.folders = clips, list(folders)
+    def GetClipList(self): return self.clips
+    def GetSubFolderList(self): return self.folders
+
+
+class MediaTests(unittest.TestCase):
+    """Which of the app's movies the open project uses. Every folder here is temporary."""
+    CAPTIONS, OTHER, RANGE = 'Captions-0A1B2C3D.mov', 'Captions-FFFFFFFF.mov', 'Range-' + '0a' * 10 + '.mov'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        for size, name in enumerate((self.CAPTIONS, self.OTHER, self.RANGE), 1): (self.root / name).write_bytes(b'x' * size)
+        (self.root / 'holiday.mov').write_bytes(b'x')
+        patch = mock.patch.object(bridge, 'ROOT', self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def media(self, name, usage='0'):
+        item = FakeMediaItem(self.root / name)
+        item._props['Usage'] = usage
+        return item
+
+    def open(self, uid, timelines, pool=()):
+        """Open a project whose timelines are {name: clips}."""
+        items = [FakeTimeline(name, name, clips=clips) for name, clips in timelines.items()]
+        proj = FakeProject(items or [None])
+        proj._timelines = items
+        proj.GetUniqueId, proj.GetName = lambda: uid, lambda: uid.title()
+        proj.SetCurrentTimeline = mock.Mock(side_effect=AssertionError('The scan must not switch timelines'))
+        media = mock.Mock(spec=['GetRootFolder'])
+        media.GetRootFolder.return_value = MediaFolder([], [MediaFolder(list(pool))])
+        for name, value in (('p', proj), ('pool', media)):
+            patch = mock.patch.object(bridge, name, value, create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return proj
+
+    def states(self, connect=None, **args):
+        with mock.patch.object(bridge, 'connect', side_effect=connect):
+            self.report = bridge.media_report(args)
+        return {f['name']: f['state'] for f in self.report['files']}
+
+    def test_projects_are_tracked_separately_until_none_uses_a_file(self):
+        shared, captions = self.media(self.RANGE), self.media(self.CAPTIONS)
+        reel = [FakeClip(0, 48, item=shared), FakeClip(0, 48, item=captions)]
+        self.open('one', {'Reel': reel, 'Reel copy': reel}, [shared, captions])
+        self.assertEqual(self.states(), {self.CAPTIONS: 'used', self.OTHER: 'unknown', self.RANGE: 'used'})
+        self.assertEqual(self.report['project'], 'One')
+        self.assertEqual([f['size'] for f in self.report['files']], [3, 2, 1])
+        self.assertEqual(self.report['files'][0]['uses'][0]['timelines'], ['Reel', 'Reel copy'])
+
+        # Another project shares the render. Opening it says nothing about the first.
+        self.open('two', {'Short': [FakeClip(0, 48, item=shared)]}, [shared])
+        self.assertEqual(self.states()[self.CAPTIONS], 'used')
+        self.assertEqual([u['project'] for f in self.report['files'] if f['name'] == self.RANGE for u in f['uses']], ['One', 'Two'])
+
+        # Deleting a Reel leaves its movies in the media pool, unused.
+        self.open('one', {}, [shared, captions])
+        self.assertEqual(self.states(), {self.CAPTIONS: 'unused', self.OTHER: 'unknown', self.RANGE: 'used'})
+        self.open('two', {'Short': []}, [shared])
+        self.assertEqual(self.states()[self.RANGE], 'unused')
+        # The clip open in the app still needs its render.
+        self.assertEqual(self.states(open=self.RANGE)[self.RANGE], 'used')
+        self.open('two', {'Short': [FakeClip(0, 48, item=shared)]}, [shared])
+        self.assertEqual(self.states()[self.RANGE], 'used')
+
+    def test_compound_clips_audio_and_missing_pool_items_count_as_uses(self):
+        nested, gone = self.media(self.CAPTIONS, usage='1'), FakeClip(0, 48)
+        gone.GetName = lambda: self.OTHER
+        proj = self.open('one', {'Reel': [gone]}, [nested])
+        proj.GetTimelineByIndex(1)._audio = {1: [FakeClip(0, 48, item=self.media(self.RANGE))]}
+        self.assertEqual(set(self.states().values()), {'used'})
+
+    def test_failed_reads_change_no_records(self):
+        item = self.media(self.CAPTIONS)
+        proj = self.open('one', {'Reel': [FakeClip(0, 48, item=item)]}, [item])
+        self.states()
+        saved = (self.root / 'media.json').read_text()
+        proj.GetTimelineByIndex(1).GetItemListInTrack = lambda *_: None
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.states()[self.CAPTIONS], 'used')
+        self.assertIsNone(self.report['project'])
+        self.assertEqual((self.root / 'media.json').read_text(), saved)
+        # Without Resolve the last records are shown, but nothing counts as checked.
+        with mock.patch.object(bridge, 'p', None):
+            self.assertEqual(self.states(connect=ValueError('Open Resolve'))[self.CAPTIONS], 'used')
+        self.assertIsNone(self.report['project'])
+
+    def test_damaged_records_make_files_unknown(self):
+        self.open('one', {}, [])
+        good = dict(projectId='two', project='Two', used=False, timelines=[], checked='2026-01-01')
+        for text in ('', '{', '[]', '{"%s": 1}' % self.CAPTIONS, json.dumps({self.CAPTIONS: {'usedBy': []}}),
+                     json.dumps({self.CAPTIONS: {'usedBy': [good, dict(good, used='yes')]}}),
+                     json.dumps({self.CAPTIONS: {'usedBy': [good, dict(good, timelines=None)]}})):
+            with self.subTest(text=text):
+                (self.root / 'media.json').write_text(text)
+                self.assertEqual(self.states()[self.CAPTIONS], 'unknown')
+        (self.root / 'media.json').write_text(json.dumps({self.CAPTIONS: {'usedBy': [good]}}))
+        self.assertEqual(self.states()[self.CAPTIONS], 'unused')
+
+    def test_tracking_problems_do_not_fail_a_finished_save(self):
+        out = io.StringIO()
+        with mock.patch.object(bridge, 'track_media', side_effect=RuntimeError('scan failed')) as track, \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            track.side_effect = lambda: (self.assertEqual(json.loads(out.getvalue()), {'name': 'Reel'}), 1 / 0)
+            bridge.reply({'name': 'Reel'}, track=True)
+            bridge.reply({}, track=False)
+        track.assert_called_once()
+
+    def test_loading_reports_the_render_that_the_clip_uses(self):
+        for name, expected in ((self.RANGE, self.RANGE), ('camera.mov', None)):
+            cache = self.root / 'Drafts' / 'k'
+            cache.mkdir(parents=True, exist_ok=True)
+            (cache / 'preview-v4.mp4').write_bytes(b'x' * 2048)
+            (cache / 'words.json').write_text('[[0, 1, "Hi"]]')
+            with mock.patch.object(bridge, 'describe', return_value=dict(key='k', path=str(self.root / name), marked=True)), \
+                 mock.patch.object(bridge.framing, 'analyze', return_value={}):
+                loaded = bridge.load(True)
+            self.assertEqual(loaded.get('render'), expected)
+            self.assertNotIn('path', loaded)
 
 
 if __name__ == '__main__':

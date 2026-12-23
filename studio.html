@@ -347,7 +347,16 @@ header strong{margin-right:5px}
 #redo svg{transform:scaleX(-1)}
 .tl-clip:focus-visible,.tl-handle:focus-visible{outline:2px solid #ffb687!important;outline-offset:1px;z-index:6}
 #retranscribe{display:block;align-self:flex-start;justify-self:start;margin:0 0 12px;padding:7px 12px;font-size:12px;background:#242424;border:1px solid #3c3c3c;border-radius:7px}
-#storageNote{grid-column:2;margin:0;font-size:12px;color:var(--dim)}
+#storageNote,#mediaNote{grid-column:2;margin:0;font-size:12px;color:var(--dim)}
+.modal-card{max-height:calc(100vh - 36px);overflow:auto}
+#mediaGroups{grid-column:1/-1;display:grid;gap:6px;font-size:12px}
+#mediaGroups details{background:#1c1c1c;border:1px solid #363636;border-radius:7px;padding:8px 10px;min-width:0}
+#mediaGroups summary{cursor:pointer;font-weight:600}
+#mediaGroups ul{list-style:none;margin:8px 0;padding:0;display:grid;gap:7px;max-height:170px;overflow:auto}
+#mediaGroups li{overflow-wrap:anywhere}
+#mediaGroups p{margin:8px 0;line-height:1.45}
+#mediaGroups small{display:block;font-size:12px;color:var(--dim)}
+#mediaGroups .path-row{flex-wrap:wrap}
 .options{flex-wrap:wrap}
 #editStyle,#stylePanel button{background:#292929;color:#eee;font-size:12px}
 #stylePanel{display:flex;flex-direction:column;overflow:auto;gap:14px;padding:8px;flex:1}
@@ -457,6 +466,7 @@ header strong{margin-right:5px}
 <label class="setting-check"><input type="checkbox" id="allowSplitSetting" checked> <span id="allowSplitSettingLabel">Suggest split screen when both speak</span></label>
 <div class="setting-row"><span id="settingsFolderLabel">Export folder</span><div class="path-row"><span class="path-box" id="settingsExportPath"></span><button type="button" id="settingsChooseDir">Choose…</button></div></div>
 <div class="setting-row"><span id="storageLabel">Preview files</span><div class="path-row"><span class="path-box" id="storageSize"></span><button type="button" id="clearStorage">Clear</button></div><p id="storageNote"></p></div>
+<div class="setting-row"><span id="mediaLabel">Reel media</span><span class="path-box" id="mediaSize" role="status"></span><p id="mediaNote"></p><div id="mediaGroups"></div></div>
 
 </div>
 </div>
@@ -562,6 +572,14 @@ const STRINGS={
   retranscribeCancelled:'Cancelled. Your transcript is unchanged.',
   storage:'Preview files',clearStorage:'Clear',
   storageNote:'Previews of other clips are rebuilt the next time you load them. Transcripts, edits and caption movies are kept.',
+  media:'Reel media',mediaChecking:'Checking…',
+  mediaNote:'Caption movies and rendered sections that saved Reels link to. Checked in the open project, {project}.',
+  mediaNoProject:'Caption movies and rendered sections that saved Reels link to. Open a project in Resolve to check them.',
+  mediaUsed:'In use',mediaUnused:'No longer used',mediaUnknown:'Unknown',
+  mediaUnknownNote:'No project is recorded for these files. Open each project that may use them in Resolve, then reopen Settings.',
+  mediaSeen:'Last seen in {project}, {date}',mediaChecked:'Not used in {project}, checked {date}',mediaOpen:'Used by the open clip',
+  mediaTrash:'Move to Trash…',mediaTrashNow:'Move to Trash',
+  mediaConfirm:'Move these files ({size}) to the Trash? Copies and backups of a project, or a project closed without saving, may still need them.',
   cutLabel:'Cut before shot {n}',
   previewError:'The local preview could not play. Reload the timeline.'
  },
@@ -645,6 +663,14 @@ const STRINGS={
   retranscribeCancelled:'Cancelado. Tu transcripción no ha cambiado.',
   storage:'Archivos de vista previa',clearStorage:'Vaciar',
   storageNote:'Las vistas previas de otros clips se vuelven a crear al cargarlos. Se conservan transcripciones, cambios y vídeos de subtítulos.',
+  media:'Archivos de los Reels',mediaChecking:'Comprobando…',
+  mediaNote:'Vídeos de subtítulos y tramos renderizados que usan los Reels guardados. Comprobados en el proyecto abierto, {project}.',
+  mediaNoProject:'Vídeos de subtítulos y tramos renderizados que usan los Reels guardados. Abre un proyecto en Resolve para comprobarlos.',
+  mediaUsed:'En uso',mediaUnused:'Ya no se usan',mediaUnknown:'Sin identificar',
+  mediaUnknownNote:'No consta ningún proyecto para estos archivos. Abre en Resolve cada proyecto que pueda usarlos y vuelve a abrir Ajustes.',
+  mediaSeen:'Visto por última vez en {project}, {date}',mediaChecked:'No se usa en {project}, comprobado el {date}',mediaOpen:'Lo usa el clip abierto',
+  mediaTrash:'Mover a la Papelera…',mediaTrashNow:'Mover a la Papelera',
+  mediaConfirm:'¿Mover estos archivos ({size}) a la Papelera? Las copias de un proyecto, o un proyecto cerrado sin guardar, pueden necesitarlos todavía.',
   cutLabel:'Corte antes del tramo {n}',
   previewError:'No se pudo reproducir la vista previa local. Recarga la línea de tiempo.'
  }
@@ -817,6 +843,8 @@ function applyLanguage(){
  $('#storageLabel').textContent=tr('storage');
  $('#clearStorage').textContent=tr('clearStorage');
  $('#storageNote').textContent=tr('storageNote');
+ $('#mediaLabel').textContent=tr('media');
+ renderMedia();
  $('#retranscribe').textContent=tr('retranscribe');
  $('#retranscribe').title=tr('retranscribeHint');
  renderFilters();
@@ -828,16 +856,68 @@ function applyLanguage(){
  if(lastStatus.key)statusKey(lastStatus.key,lastStatus.vars,lastStatus.bad);
 }
 
-function openSettings(){$('#settingsModal').hidden=false;$('#langSelect').focus();showStorage('storage')}
+function openSettings(){$('#settingsModal').hidden=false;$('#langSelect').focus();showStorage('storage');showMedia()}
+const fileSize=bytes=>bytes>=1e9?(bytes/1e9).toFixed(1)+' GB':(bytes/1e6).toFixed(bytes<1e8?1:0)+' MB';
 async function showStorage(action){
  $('#clearStorage').disabled=true;
  try{
   const bytes=await send(action);
-  $('#storageSize').textContent=(bytes/1e6).toFixed(bytes<1e8?1:0)+' MB';
+  $('#storageSize').textContent=fileSize(bytes);
   $('#clearStorage').disabled=!bytes
  }catch(e){status(String(e),true)}
 }
 $('#clearStorage').onclick=()=>showStorage('clearStorage');
+let media=null,confirmTrash=false;
+async function showMedia(names=null){
+ $('#mediaGroups').inert=true;
+ $('#mediaSize').textContent=tr('mediaChecking');
+ let error=null;
+ try{media=await send(names?'trashMedia':'media',names?{names}:{})}
+ catch(e){
+  error=String(e);
+  // Some files may have moved before the failure.
+  if(names)try{media=await send('media')}catch{}
+ }
+ confirmTrash=false;
+ $('#mediaGroups').inert=false;
+ renderMedia();
+ if(error)$('#mediaNote').textContent=error
+}
+function renderMedia(){
+ const box=$('#mediaGroups'),make=(tag,text='',props={})=>Object.assign(document.createElement(tag),{textContent:text,...props});
+ if(!media){box.replaceChildren();$('#mediaSize').textContent=$('#mediaNote').textContent='';return}
+ const total=files=>fileSize(files.reduce((sum,f)=>sum+f.size,0));
+ $('#mediaSize').textContent=total(media.files);
+ $('#mediaNote').textContent=media.project===null?tr('mediaNoProject'):tr('mediaNote',{project:media.project});
+ const opened=new Set([...box.children].filter(x=>x.open).map(x=>x.dataset.state));
+ box.replaceChildren(...[['used','mediaUsed'],['unused','mediaUnused'],['unknown','mediaUnknown']].flatMap(([state,label])=>{
+  const files=media.files.filter(f=>f.state===state);
+  if(!files.length)return [];
+  const group=make('details'),list=make('ul'),actions=make('div','',{className:'path-row'}),names=files.map(f=>f.name);
+  group.dataset.state=state;group.open=opened.has(state);
+  for(const f of files){
+   const row=make('li',`${f.name} · ${fileSize(f.size)}`);
+   const where=f.uses.map(u=>[...u.timelines,tr(state==='used'?'mediaSeen':'mediaChecked',
+    {project:u.project,date:new Date(u.checked+'T12:00').toLocaleDateString(activeLang)})].join(' · '));
+   if(state==='used'&&!where.length)where.push(tr('mediaOpen'));
+   row.append(...where.map(text=>make('small',text)));
+   list.append(row)
+  }
+  group.append(make('summary',`${tr(label)} · ${files.length} · ${total(files)}`),list);
+  if(state==='unknown')group.append(make('p',tr('mediaUnknownNote')));
+  const reveal=make('button',tr('reveal'),{type:'button',onclick:()=>send('revealMedia',{names})});
+  if(state!=='unused')actions.append(reveal);
+  else if(!confirmTrash)actions.append(reveal,make('button',tr('mediaTrash'),{type:'button',disabled:media.project===null,
+   onclick(){confirmTrash=true;renderMedia()}}));
+  else{
+   group.append(make('p',tr('mediaConfirm',{size:total(files)})));
+   actions.append(make('button',tr('cancel'),{type:'button',onclick(){confirmTrash=false;renderMedia()}}),
+    make('button',tr('mediaTrashNow'),{type:'button',onclick:()=>showMedia(names)}))
+  }
+  group.append(actions);
+  return [group]
+ }))
+}
 function closeSettings(){$('#settingsModal').hidden=true}
 $('#settingsBtn').onclick=openSettings;
 $('#closeSettings').onclick=closeSettings;

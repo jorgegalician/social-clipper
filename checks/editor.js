@@ -439,6 +439,30 @@ async function verifyTranscribeAgain(check, wait) {
   check(groups[0].text==='Green sky.' && $('#lines input').value==='Green sky.','undo restores the transcript');
 }
 
+async function verifyReelMedia(check, wait) {
+  const until=async ok=>{for(let i=0;i<200 && !ok();i++)await wait(20)};
+  const group=state=>$(`#mediaGroups [data-state=${state}]`),buttons=state=>[...group(state).querySelectorAll('button')].map(b=>b.textContent);
+  $('#settingsBtn').click();
+  await until(()=>group('used'));
+  check($('#mediaSize').textContent==='4.5 GB' && $('#mediaNote').textContent.includes('Episode'),'Reel media total '+$('#mediaSize').textContent);
+  for(const el of $('#mediaGroups').children)el.open=true;
+  check(group('used').textContent.includes('Reel 1 · Last seen in Episode'),'Reel media use '+group('used').textContent);
+  for(const state of ['used','unknown'])check(buttons(state).join()===tr('reveal'),'only unused media can be removed: '+buttons(state));
+  const card=$('.modal-card'),box=card.getBoundingClientRect();
+  check(box.top>=0 && box.bottom<=innerHeight && card.scrollWidth<=card.clientWidth,'settings fit the window');
+  const press=label=>[...group('unused').querySelectorAll('button')].find(b=>b.textContent===tr(label)).click();
+  press('mediaTrash');
+  await wait(200);
+  check(group('unused')?.open && group('unused').textContent.includes(tr('mediaConfirm',{size:'1.5 GB'})),'confirm before using the Trash');
+  press('cancel');
+  await wait(100);
+  check(buttons('unused').join()===[tr('reveal'),tr('mediaTrash')].join(),'cancel keeps the files');
+  press('mediaTrash');press('mediaTrashNow');
+  await until(()=>!group('unused'));
+  check(!group('unused') && group('used') && group('unknown') && $('#mediaSize').textContent==='3.0 GB','unused media moved to the Trash');
+  $('#closeSettings').click();
+}
+
 async function verifyRestored(check, wait, report) {
   check(!edits().fitCaptions && $('#platform').value==='reels','draft safe-area fit stays off');
   $('#showGuides').click(); // Export with the guide visible. Blank frames must stay transparent.
@@ -451,6 +475,8 @@ async function verifyRestored(check, wait, report) {
   await report('log','PASS draft restored in a fresh process');
   await verifyKeyboard(check,wait);
   await verifyTranscribeAgain(check,wait);
+  await verifyReelMedia(check,wait);
+  await report('log','PASS Reel media groups, confirmation and Trash');
   await report('log','PASS keyboard timeline, transcribe again, helper progress and cancel');
   $('#apply').click();
   check(!shade.hidden && $('#auto').checked && $('#videoOut').checked && $('#direct').textContent==='Export and save to new timeline','export dialog defaults to both');
