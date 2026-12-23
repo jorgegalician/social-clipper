@@ -8,6 +8,15 @@ def samples(sides):
     return [[[x,.02+(.04 if i%2 and j==s else 0),.12,.1]
             for j,x in enumerate((.31,.69))] for i,s in enumerate(sides)]
 
+def fake_helper(folder, output):
+    """A face helper that prints output and counts its runs in the file runs."""
+    folder = Path(folder)
+    (folder/'reply').write_bytes(output)
+    helper = folder/'faces'
+    helper.write_text(f'#!/bin/sh\necho >> "{folder}/runs"\ncat "{folder}/reply"\n')
+    helper.chmod(0o755)
+    return mock.patch('framing.HELPER', helper)
+
 class FramingTests(unittest.TestCase):
     def test_panel_alignment_requires_an_isolated_switch(self):
         for live, expected in ((True, 30), (False, 48)):
@@ -168,6 +177,17 @@ class FramingTests(unittest.TestCase):
         words=[[0.0,0.35,'Eh.'],[0.45,10.0,'Ahora hablo yo todo el rato.']]
         plan=detect(samples(sides),240,24,words,sample_rate=15.0)
         self.assertEqual(plan['shots'],[[0,1]])
+    def test_cuts_never_share_a_frame_after_snapping_to_edits(self):
+        import random
+        rng = random.Random(1)
+        for _ in range(4000):
+            frames = sorted(rng.sample(range(1, 300), rng.randint(2, 12)))
+            edits = sorted(rng.sample(range(1, 300), rng.randint(1, 5)))
+            plan = dict(shots=[[0, 0]] + [[f, i % 2] for i, f in enumerate(frames)], splitShots=[[0, 0]])
+            before = json.dumps(plan)
+            framing.snap_to_edits(plan, edits, 30.0)
+            cuts = [s[0] for s in plan['shots']]
+            self.assertTrue(all(a < b for a, b in zip(cuts, cuts[1:])), (before, edits, cuts))
     def test_corrupt_motion_cache_is_regenerated(self):
         for bad in ('{truncated', '{"faces": null}', '{"faces": [], "rate": 0}', '{"faces": [[[0.2]]]}', '{"faces": [[]], "audio": [[]]}'):
             with self.subTest(bad=bad), tempfile.TemporaryDirectory() as folder:
@@ -176,9 +196,10 @@ class FramingTests(unittest.TestCase):
                 cache=video.with_name('motion-v3.json')
                 cache.write_text(bad)
                 payload=json.dumps({'rate':15.0,'faces':samples([0]*30),'audio':[]}).encode()
-                with mock.patch('framing.subprocess.check_output',return_value=payload) as run:
-                    plan=analyze(video,{'frames':48,'fps':24,'words':[[0,2,'Hola']]})
-                self.assertEqual(run.call_count,1)
+                with fake_helper(folder,payload):
+                    plan=analyze(video,{'frames':48,'fps':24,'words':[[0,2,'Hola']]},framing.start_faces(video))
+                    self.assertIsNone(framing.start_faces(video))
+                self.assertEqual((Path(folder)/'runs').read_text().count('\n'),1)
                 self.assertEqual(plan['shots'],[[0,0]])
                 self.assertEqual(json.loads(cache.read_text())['rate'],15.0)
 
@@ -187,9 +208,9 @@ class FramingTests(unittest.TestCase):
             video = Path(folder) / 'long.mp4'
             video.write_bytes(b'fake')
             payload = json.dumps({'rate': 15.0, 'faces': samples([0]*30), 'audio': []}).encode()
-            with mock.patch('framing.subprocess.check_output', return_value=payload) as run:
+            with fake_helper(folder, payload), mock.patch('framing.FaceJob.result', return_value=payload) as result:
                 analyze(video, {'frames': 25 * 60 * 30, 'fps': 30.0, 'words': [[0, 2, 'Hola']]})
-            self.assertGreaterEqual(run.call_args.kwargs['timeout'], 3000)
+            self.assertGreaterEqual(result.call_args.args[0], 3000)
 
         panel = 80 * 90
         frame1 = bytes([20]) * panel + bytes([0]) * panel

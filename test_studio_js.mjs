@@ -648,6 +648,14 @@ api.setState({singleShot:true, fullSplit:true});
 const fullFrame=api.clampedSeatBox({centers:[.5]},0);
 assert.equal(fullFrame.visW,1);
 assert.equal(fullFrame.visH,1);
+// A source taller than the Reel keeps its full width and can move up and down without zoom.
+video.videoHeight=2880;
+const tallFrame=api.clampedSeatBox({centers:[.2],cropY:[.9]},0);
+assert.deepEqual([tallFrame.visW,tallFrame.cx],[1,.5]);
+assert.ok(Math.abs(tallFrame.visH-2/3)<1e-9&&Math.abs(tallFrame.cy-2/3)<1e-9);
+api.setState({singleShot:true,singleCrop:{center:.5,zoom:1,y:.6}});
+assert.deepEqual(plain(api.cuts()),[[0,.5,1,.6]]);
+api.setState({singleShot:true,singleCrop:null});
 delete video.videoWidth;
 delete video.videoHeight;
 assert.deepEqual(plain(api.cuts()), [[0,.5]]);
@@ -854,10 +862,28 @@ api.setState({ d: { ...shotClickClip, id: ['p', 't'], key: 'k', frames: 600, wor
   groups: [{ start: 1, end: 2, text: 'Hola', at: [1] }], index: 0, singleShot: false, fullSplit: false });
 documentStub.querySelector('#captions').checked = true;
 ctx.window.webkit.messageHandlers.studio.postMessage = async msg => { sentMessages.push(msg); return msg.action === 'finish' ? { file: '/tmp/a.mp4', name: 'a.mp4' } : true; };
-documentStub.createElement = tag => Object.assign(makeEl(tag), { toDataURL: () => 'data:,x' });
+const plainEl = makeEl;
+documentStub.createElement = tag => {
+  const el = plainEl(tag), context = el.getContext();
+  el.getContext = () => Object.assign(context, { getImageData: (x, y, w, h) => ({ data: { area: [x, y, w, h], length: w * h * 4 } }) });
+  return el;
+};
+let sending = 0, mostSending = 0;
+ctx.fetch = async (url, { method, body }) => {
+  assert.equal(method, 'POST');
+  mostSending = Math.max(mostSending, ++sending);
+  sentMessages.push({ action: 'frame', count: +new URL(url).searchParams.get('count'), bytes: body.length, area: body.area });
+  await new Promise(resolve => setTimeout(resolve));
+  sending--;
+  return { ok: true };
+};
 sentMessages.length = 0;
 await api.apply(false, true);
 const frames = sentMessages.filter(m => m.action === 'frame');
+assert.equal(mostSending, 1, 'Only one picture may be in flight');
+const begin = sentMessages.find(m => m.action === 'begin');
+assert.deepEqual([begin.height, begin.top, begin.rows], [960, 576, 384], 'Only the rows below Lower captions are sent');
+assert.ok(frames.every(m => m.bytes === 1080 * 384 * 4) && frames.some(m => String(m.area) === '0,576,1080,384'));
 assert.equal(frames.reduce((n, m) => n + m.count, 0), 600);
 assert.ok(frames.length < 20 && frames.every(m => m.count <= 120), 'Unchanged pictures must be grouped: ' + frames.length);
 assert.deepEqual(sentMessages.map(m => m.action).filter((a, i, all) => a !== all[i - 1]), ['save', 'checkSpace', 'begin', 'frame', 'finish']);
@@ -865,6 +891,14 @@ assert.equal(sentMessages.find(m => m.action === 'begin').fileOnly, true);
 documentStub.querySelector('#cancel').onclick();
 assert.equal(sentMessages.at(-1).action, 'cancelJob');
 assert.equal(sentMessages.at(-1).op, sentMessages.find(m => m.action === 'finish').op);
+// A picture that the app cannot store stops the export and shows why.
+const store = ctx.fetch;
+ctx.fetch = async () => ({ ok: false, text: async () => 'Disk problem' });
+sentMessages.length = 0;
+await api.apply(false, true);
+assert.equal(documentStub.querySelector('#status').textContent, 'Disk problem');
+assert.deepEqual([sentMessages.at(-1).action, sentMessages.some(m => m.action === 'finish')], ['cancel', false]);
+ctx.fetch = store;
 
 // Test S: cancelling a load keeps the open clip. Cancelling a video export names the timeline already made.
 const statusText = () => documentStub.querySelector('#status').textContent;

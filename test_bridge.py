@@ -197,6 +197,18 @@ class BridgeTests(unittest.TestCase):
             self.assertAlmostEqual(clamped.props['Pan'], (0.5 - half_w) * 1080 * 2.0, places=3)
             self.assertAlmostEqual(clamped.props['Tilt'], (0.25 - 0.5) * 1920 * 2.0, places=3)
 
+    def test_crop_of_a_source_taller_than_the_reel(self):
+        # 1000x3000 fills the width of a 1000x2000 frame and shows two thirds of its height.
+        with mock.patch.object(bridge, 'r', mock.Mock(SCALE_FILL=1), create=True):
+            for zoom, center, y, pan, tilt in ((1, .3, .5, 0, None), (1, .5, .6, 0, 300), (1, .5, .9, 0, 500),
+                                               (2, .5, .9, 0, 2*3000*(5/6-.5)), (2, .1, .5, 500, 0)):
+                with self.subTest(zoom=zoom, center=center, y=y):
+                    clip = FakeClip(0, 48)
+                    bridge.crop(clip, center, 1000, 2000, 1000, 3000, zoom, y)
+                    self.assertAlmostEqual(clip.props['Pan'], pan)
+                    if tilt is None: self.assertNotIn('Tilt', clip.props)
+                    else: self.assertAlmostEqual(clip.props['Tilt'], tilt)
+
     def test_split_can_reverse_cross_midpoint_or_use_two_people_on_one_side(self):
         with mock.patch.object(bridge,'r',mock.Mock(SCALE_FILL=1),create=True):
             for top,x,other in [(True,.80,.2),(False,.25,.8),(False,.39,.17),(True,.61,.8),
@@ -408,6 +420,36 @@ class BridgeTests(unittest.TestCase):
                     self.assertEqual(out['words'], [[0.0, 0.5, 'Hola']])
                     self.assertEqual(json.loads((cache / 'words.json').read_text()), [[0.0, 0.5, 'Hola']])
 
+
+    def test_failed_transcription_stops_the_face_helper(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            src_file = root / 'source.mov'
+            src_file.write_bytes(b'src')
+            helper = root / 'faces'
+            helper.write_text('#!/bin/sh\nexec sleep 30\n')
+            helper.chmod(0o755)
+            media = FakeMediaItem(src_file, fps=24.0, res='1920x1080')
+            tl = FakeTimeline('orig', 'My Reel', fps='24', w=1080, h=1920, clips=[FakeClip(0, 48, 0, 48, media)])
+            proj = FakeProject([tl])
+            jobs = []
+            start = bridge.framing.start_faces
+            def record(video):
+                jobs.append(start(video))
+                return jobs[-1]
+            with mock.patch.object(bridge, 'ROOT', root), \
+                 mock.patch.object(bridge, 'p', proj, create=True), \
+                 mock.patch.object(bridge, 't', tl, create=True), \
+                 mock.patch.object(bridge, 'pool', FakePool(proj), create=True), \
+                 mock.patch.object(bridge.framing, 'HELPER', helper), \
+                 mock.patch.object(bridge.framing, 'start_faces', side_effect=record), \
+                 mock.patch.object(bridge, 'transcribe', side_effect=bridge.Cancelled('Cancelled.')):
+                cache = root / 'Drafts' / bridge.describe(marked=False)['key']
+                cache.mkdir(parents=True)
+                (cache / 'preview-v4.mp4').write_bytes(b'x' * 2048)
+                with self.assertRaises(bridge.Cancelled):
+                    bridge.load(marked=False)
+            self.assertIsNotNone(jobs[0].process.returncode, 'The face helper is still running')
 
     def test_transcribe_again_replaces_words_only_on_success(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -135,6 +135,7 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         let cfg = WKWebViewConfiguration()
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.setURLSchemeHandler(PreviewSound(), forURLScheme: PreviewSound.scheme)
+        cfg.setURLSchemeHandler(CaptionFrames(studio), forURLScheme: CaptionFrames.scheme)
         cfg.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "studio")
         let script = try ["editor", "playback"].map {
             try String(contentsOfFile: "checks/\($0).js", encoding: .utf8)
@@ -295,7 +296,29 @@ func verifyHost() throws {
     check(message { _ = try runHelper(bash, ["-c", "trap '' TERM; exec 2>/dev/null; while [ $SECONDS -lt 8 ]; do :; done"], payload: ["op": "stuck"], keepMovieOnSilence: true) } == forcedCancelReply
           && Date().timeIntervalSince(began) < 5 && !jobs.running, "stuck helper")
     jobs.grace = 10
-    print("PASS disk space, preview clearing, Reel media and cancelled helpers")
+    // The encoder starts on one thread of the queue and is waited for on another.
+    let block = Data(count: 200_000)
+    func finishes(_ work: @escaping () -> Void) -> Bool {
+        let done = DispatchSemaphore(value: 0)
+        queue.async { work(); done.signal() }
+        return done.wait(timeout: .now() + 3) == .success
+    }
+    for i in 0..<400 {
+        let job = Process(), input = Pipe(), exit = Exit(of: job)
+        job.executableURL = URL(fileURLWithPath: "/bin/cat")
+        job.standardInput = input
+        job.standardOutput = FileHandle.nullDevice
+        check(finishes { try! job.run() }, "encoder start")
+        for n in 0..<(i % 20) {
+            check(finishes { try! input.fileHandleForWriting.write(contentsOf: block) }, "encoder input")
+            if n % 5 == 0 { DispatchQueue.global().async { usleep(300) } }
+            usleep(20)
+        }
+        check(finishes { input.fileHandleForWriting.closeFile(); exit.wait() }, "missed the end of an encoder")
+    }
+    check([23.976, 23.98, 29.97, 47.952, 59.94, 119.88, 25, 30].map(exactRate)
+          == ["24000/1001", "24000/1001", "30000/1001", "48000/1001", "60000/1001", "120000/1001", "25.0", "30.0"], "caption rates")
+    print("PASS disk space, preview clearing, Reel media, cancelled helpers, encoder exits and caption rates")
 }
 
 func runProbe() {

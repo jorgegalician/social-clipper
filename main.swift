@@ -121,6 +121,21 @@ struct Failure: LocalizedError {
 let cancelledReply = "SC_CANCELLED"
 let forcedCancelReply = "SC_CANCELLED_FORCED"
 
+/// FFmpeg's name for a Resolve rate, which rounds NTSC rates. Same rule as exact_rate in render.py.
+func exactRate(_ fps: Double) -> String {
+    let nominal = (fps * 1.001).rounded()
+    let ntsc = abs(fps - fps.rounded()) > 0.01 && abs(fps - nominal / 1.001) < 0.005
+    return ntsc ? "\(Int(nominal) * 1000)/1001" : String(fps)
+}
+
+/// Waits for a process that another thread started. Process.waitUntilExit() can then miss
+/// the exit and never return. Create this before running the process.
+final class Exit {
+    private let done = DispatchSemaphore(value: 0)
+    init(of job: Process) { job.terminationHandler = { [done] _ in done.signal() } }
+    func wait() { done.wait(); done.signal() }
+}
+
 /// Tracks the one running helper so Cancel works while the serial queue waits on it.
 final class Jobs {
     private let lock = NSLock()
@@ -397,11 +412,40 @@ final class PreviewSound: NSObject, WKURLSchemeHandler {
     }
 }
 
+/// Receives caption pictures as raw RGBA rows. Script messages cannot carry binary data,
+/// and compressing each picture to PNG took most of an export.
+final class CaptionFrames: NSObject, WKURLSchemeHandler {
+    static let scheme = "captionframes"
+    private weak var studio: Studio?
+    private var active = Set<ObjectIdentifier>()
+    init(_ studio: Studio) { self.studio = studio }
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        let id = ObjectIdentifier(task), url = task.request.url!, body = task.request.httpBody
+        let count = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "count" }?.value.flatMap(Int.init)
+        active.insert(id)
+        queue.async {
+            var problem = ""
+            do { try self.studio?.addFrames(body, count: count ?? 1) } catch { problem = error.localizedDescription }
+            DispatchQueue.main.async {
+                // WebKit raises an exception if a stopped task gets a reply.
+                guard self.active.remove(id) != nil else { return }
+                task.didReceive(HTTPURLResponse(url: url, statusCode: problem.isEmpty ? 200 : 500, httpVersion: nil, headerFields: [
+                    "Content-Type": "text/plain; charset=utf-8", "Access-Control-Allow-Origin": "*"])!)
+                task.didReceive(Data(problem.utf8))
+                task.didFinish()
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { active.remove(ObjectIdentifier(task)) }
+}
+
 class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     var win:NSWindow!
     var web:WKWebView!
     let encoderLock = NSLock()
-    var meta=Dict(), encoder:Process?, pipe:Pipe?, count=0
+    var meta=Dict(), encoder:Process?, encoderExit:Exit?, pipe:Pipe?, count=0, frameBytes=0
     var movie=root
     var latest:URL?
 
@@ -502,6 +546,7 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
             let cfg=WKWebViewConfiguration()
             cfg.userContentController.addScriptMessageHandler(self,contentWorld:.page,name:"studio")
             cfg.setURLSchemeHandler(PreviewSound(),forURLScheme:PreviewSound.scheme)
+            cfg.setURLSchemeHandler(CaptionFrames(self),forURLScheme:CaptionFrames.scheme)
             cfg.mediaTypesRequiringUserActionForPlayback=[]
             cfg.preferences.tabFocusesLinks=true
             web=WKWebView(frame:.zero,configuration:cfg)
@@ -565,7 +610,7 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
     func cleanupEncoder(removeMovie: Bool) {
         encoderLock.lock()
         let p = pipe; pipe = nil
-        let job = encoder; encoder = nil
+        let job = encoder, exit = encoderExit; encoder = nil; encoderExit = nil
         let mov = movie
         if removeMovie { movie = root }
         encoderLock.unlock()
@@ -573,11 +618,22 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
         p?.fileHandleForWriting.closeFile()
         if let job = job {
             if job.isRunning { job.terminate() }
-            job.waitUntilExit()
+            exit?.wait()
         }
         if removeMovie, mov != root {
             try? fm.removeItem(at: mov)
         }
+    }
+    func addFrames(_ rgba: Data?, count n: Int) throws {
+        encoderLock.lock()
+        let handle = pipe?.fileHandleForWriting
+        encoderLock.unlock()
+        guard let rgba, rgba.count == frameBytes, let handle else {
+            throw Failure(localized("Cannot read caption frame.", "No se pudo leer el fotograma del subtítulo."))
+        }
+        let repeats=max(1,min(600,n))
+        for _ in 0..<repeats {try handle.write(contentsOf:rgba)}
+        count+=repeats
     }
     func run(_ m:Dict) throws -> Any {
         if let action = m["action"] as? String {
@@ -667,42 +723,40 @@ class Studio:NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageH
             let job=Process(), input=Pipe()
             let id=UUID().uuidString.prefix(8)
             let targetMovie=root.appendingPathComponent("Captions-\(id).mov")
-            let rate=[23.976:"24000/1001",29.97:"30000/1001",59.94:"60000/1001"][fps] ?? String(fps)
+            let rate=exactRate(fps)
             job.executableURL=resources.appendingPathComponent("runtime/bin/ffmpeg")
             let fileOnly = m["fileOnly"] as? Bool == true
-            let source=["-loglevel","error","-f","image2pipe","-framerate",rate,"-vcodec","png","-i","pipe:0"]
-            // Resolve needs a full-frame ProRes. The input is a centered strip for presets or full-frame for free placement.
-            job.arguments=source+(fileOnly ? ["-pix_fmt","argb","-c:v","qtrle","-g","300",targetMovie.path] : ["-vf","format=rgba,pad=\(w):\(h):0:(oh-ih)/2:color=black@0,scale=out_color_matrix=bt709:out_range=tv,format=yuva444p10le,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709","-c:v","prores_ks","-profile:v","4","-alpha_bits","16","-vendor","apl0",targetMovie.path])
-            job.standardInput=input
-            try job.run()
-            encoderLock.lock()
-            movie=targetMovie; encoder=job; pipe=input; count=0
-            encoderLock.unlock()
-        case "frame":
-            encoderLock.lock()
-            let handle = pipe?.fileHandleForWriting
-            encoderLock.unlock()
-            guard let str=m["png"] as? String,let data=Data(base64Encoded:str),let handle=handle else {
+            // The page draws on a centered strip for presets or the full frame for free placement.
+            // It only sends the rows that captions can reach.
+            guard let strip=m["height"] as? Int,let first=m["top"] as? Int,let rows=m["rows"] as? Int,
+                  rows>0,first>=0,first+rows<=strip,strip<=h else {
                 throw Failure(localized("Cannot read caption frame.", "No se pudo leer el fotograma del subtítulo."))
             }
-            let repeats=max(1,min(600,m["count"] as? Int ?? 1))
-            for _ in 0..<repeats {try handle.write(contentsOf:data)}
-            count+=repeats
+            let source=["-loglevel","error","-f","rawvideo","-pix_fmt","rgba","-s","\(w)x\(rows)","-framerate",rate,"-i","pipe:0"]
+            let top=(h-strip)/2+first
+            // Resolve needs a full-frame ProRes. Without -r, FFmpeg takes 120000/1001 for 120.
+            job.arguments=source+(fileOnly ? ["-vf","pad=\(w):\(strip):0:\(first):color=black@0","-r",rate,"-pix_fmt","argb","-c:v","qtrle","-g","300",targetMovie.path] : ["-vf","format=rgba,pad=\(w):\(h):0:\(top):color=black@0,scale=out_color_matrix=bt709:out_range=tv,format=ayuv64le,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709","-r",rate,"-c:v","prores_videotoolbox","-profile:v","4444","-allow_sw","1",targetMovie.path])
+            job.standardInput=input
+            let exit=Exit(of:job)
+            try job.run()
+            encoderLock.lock()
+            movie=targetMovie; encoder=job; encoderExit=exit; pipe=input; count=0; frameBytes=w*rows*4
+            encoderLock.unlock()
         case "finish", "create":
             let isFinish = m["action"] as? String == "finish"
             var activeMovie = root
             if isFinish {
                 encoderLock.lock()
-                let job = encoder; let p = pipe; activeMovie = movie
+                let job = encoder; let p = pipe; let exit = encoderExit; activeMovie = movie
                 let okCount = (job != nil && count == frames)
-                if okCount { encoder = nil; pipe = nil }
+                if okCount { encoder = nil; encoderExit = nil; pipe = nil }
                 encoderLock.unlock()
                 guard okCount, let job = job else {
                     cleanupEncoder(removeMovie: true)
                     throw Failure(localized("Incomplete overlay.", "Capa de subtítulos incompleta."))
                 }
                 p?.fileHandleForWriting.closeFile()
-                job.waitUntilExit()
+                exit?.wait()
                 guard job.terminationStatus==0 else {
                     cleanupEncoder(removeMovie: true)
                     throw Failure(localized("Video encoding failed. Check free disk space.", "Error al codificar el vídeo. Comprueba el espacio libre en disco."))

@@ -2,8 +2,10 @@
 from itertools import groupby
 from pathlib import Path
 from media_tools import media_tool
-from statistics import median, pstdev
+from statistics import median
 import json, math, os, subprocess, tempfile, time
+
+HELPER = Path(__file__).with_name('faces')
 
 def coverage(rows, centers, frames, fps, sample_rate=10.0):
     """Use the occupied seat when the opposite crop has no face for over 1.2 seconds."""
@@ -35,6 +37,11 @@ def _pearson(xs, ys):
     if dx <= 1e-12 or dy <= 1e-12:
         return 0.0
     return num / math.sqrt(dx * dy)
+
+def _spread(xs):
+    """Standard deviation. statistics.pstdev is exact and 20 times slower."""
+    mean = sum(xs) / len(xs)
+    return math.sqrt(sum((x - mean) ** 2 for x in xs) / len(xs))
 
 def _boundary_times(words):
     out = []
@@ -223,7 +230,7 @@ def detect(rows, frames, fps, words, sample_rate=10.0, audio=None, *, edits=(), 
             diffs = [abs(win[k][0] - win[k - 1][0]) + 0.35 * abs(win[k][1] - win[k - 1][1])
                      for k in range(1, len(win)) if win[k] is not None and win[k - 1] is not None]
             vel = sum(diffs) / len(diffs) if diffs else 0.0
-            sd = pstdev(x[0] for x in seen) + 0.35 * pstdev(x[1] for x in seen)
+            sd = _spread([x[0] for x in seen]) + 0.35 * _spread([x[1] for x in seen])
             raw = 0.65 * vel + 0.35 * sd
             cov = min(1.0, len(seen) / max(1.0, 0.60 * win_len))
             val = raw * cov
@@ -626,32 +633,69 @@ def snap_to_edits(plan, edits, fps):
         for frame, side in plan[key]:
             if frame in moved:
                 frame = moved[frame]
-                # Drop suggestions for the old angle that fall after the cut.
-                shots = [s for s in shots if s[0] < frame]
             elif shots:
                 frame = target(frame, .3, .3, shots[-1][0])
+            # Drop suggestions that fall on or after this cut now that one of them moved.
+            shots = [s for s in shots if s[0] < frame]
             shots.append([frame, side])
         plan[key] = shots
 
 
-def analyze(video, d):
-    cache = video.with_name('motion-v3.json')
-    parsed = None
-    if cache.exists():
+def _saved_motion(video):
+    try:
+        saved = json.loads(video.with_name('motion-v3.json').read_bytes())
+        return saved if _valid_motion_cache(saved) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+class FaceJob:
+    """The running face helper. Its output goes to a file, so it never waits for a reader."""
+    def __init__(self, video):
+        self.output = tempfile.TemporaryFile()
         try:
-            candidate = json.loads(cache.read_bytes())
-            if _valid_motion_cache(candidate):
-                parsed = candidate
-        except (OSError, ValueError, TypeError):
-            parsed = None
+            self.process = subprocess.Popen([str(HELPER), str(video)], stdout=self.output)
+        except OSError:
+            self.output.close()
+            raise
+
+    def result(self, timeout):
+        code = self.process.wait(timeout)
+        if code:
+            raise subprocess.CalledProcessError(code, self.process.args)
+        self.output.seek(0)
+        return self.output.read()
+
+    def stop(self):
+        if self.process.poll() is None:
+            self.process.kill()
+            self.process.wait()
+        self.output.close()
+
+
+def start_faces(video):
+    """Start finding faces, unless an earlier load saved them. analyze takes the job."""
+    if _saved_motion(video) is not None:
+        return None
+    try:
+        return FaceJob(video)
+    except OSError:
+        return None  # analyze tries again and reports it.
+
+
+def analyze(video, d, faces=None):
+    parsed = _saved_motion(video)
     if parsed is None:
-        helper = Path(__file__).with_name('faces')
         dur = d['frames'] / d['fps'] if d.get('frames') and d.get('fps') else 0.0
-        raw = subprocess.check_output([str(helper), str(video)], timeout=max(240, round(dur * 2)))
+        job = faces or FaceJob(video)
+        try:
+            raw = job.result(max(240, round(dur * 2)))
+        finally:
+            job.stop()
         parsed = json.loads(raw)
         if not _valid_motion_cache(parsed):
             raise ValueError('Invalid motion analysis output.')
-        _atomic_write_bytes(cache, raw)
+        _atomic_write_bytes(video.with_name('motion-v3.json'), raw)
     edits = (d.get('range') or {}).get('edits') or []
     if isinstance(parsed, dict):
         plan = detect(

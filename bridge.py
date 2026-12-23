@@ -173,6 +173,10 @@ def panel_scale(w,h,sw,sh):
     # Fill one half-height panel within the full source frame.
     return max(.5,w*sh/(h*sw))
 
+def visible_height(w,h,sw,sh):
+    """Fraction of the source height that fits the frame. Below 1 for sources taller than it."""
+    return min(1.0,(sw/sh)/(w/h)) if h and sw and sh else 1.0
+
 def original_framing(clip,w,h,sw,sh):
     """Return [center, zoom, y] when the preview crop can reproduce a clip exactly."""
     def prop(key,default=0):
@@ -186,8 +190,8 @@ def original_framing(clip,w,h,sw,sh):
     if clip.GetProperty('FlipX') or clip.GetProperty('FlipY') or prop('Opacity',100)!=100:return None
     zoom=prop('ZoomX',1)
     if abs(zoom-prop('ZoomY',1))>1e-3 or not 1<=zoom<=3:return None
-    x,y=.5-prop('Pan')/(w*zoom),.5+prop('Tilt')/(h*zoom)
-    if abs(x-clamp_center(x,w,h,sw,sh,zoom))>1e-3 or abs(y-clamp_crop_y(y,zoom))>1e-3:return None
+    x,y=.5-prop('Pan')/(w*zoom),.5+prop('Tilt')/(h*zoom)*visible_height(w,h,sw,sh)
+    if abs(x-clamp_center(x,w,h,sw,sh,zoom))>1e-3 or abs(y-clamp_crop_y(y,zoom,visible_height(w,h,sw,sh)))>1e-3:return None
     return [max(0,min(1,x)),zoom,max(0,min(1,y))]
 
 def direct_source(v,left,right,fps):
@@ -368,15 +372,20 @@ def load(marked=None):
             if _valid_words(loaded): words=loaded
         except (OSError,ValueError):
             words=None
-    if words is None:
-        words=transcribe(video)
-        require(words,'No spoken words detected.')
-        _atomic_write_text(data,json.dumps(words))
-    d['words']=words
-    d['video']=str(video)
-    try:d.update(framing.analyze(video,d))
-    except (OSError,ValueError,TypeError,IndexError,ZeroDivisionError,subprocess.SubprocessError):
-        d.update(centers=[.32,.68],shots=[[0,0]],reliable=False)
+    # Finding faces does not need the words, so it runs while Resolve transcribes.
+    faces=framing.start_faces(video)
+    try:
+        if words is None:
+            words=transcribe(video)
+            require(words,'No spoken words detected.')
+            _atomic_write_text(data,json.dumps(words))
+        d['words']=words
+        d['video']=str(video)
+        try:d.update(framing.analyze(video,d,faces))
+        except (OSError,ValueError,TypeError,IndexError,ZeroDivisionError,subprocess.SubprocessError):
+            d.update(centers=[.32,.68],shots=[[0,0]],reliable=False)
+    finally:
+        if faces:faces.stop()
     if not d['marked']:
         media_item=t.GetMediaPoolItem()
         raw=media_item.GetThirdPartyMetadata('SocialClipper.v1') or media_item.GetThirdPartyMetadata('CaptionStudio.v1')
@@ -404,24 +413,24 @@ def clamp_center(center,w,h,sw,sh,zoom=1.0):
     c=float(center)
     if h and sw and sh and w>0 and h>0 and sw>0 and sh>0 and zoom>0:
         scale_factor=(sw/sh)/(w/h)
-        vis_w=1.0/(scale_factor*zoom)
+        vis_w=1.0/(max(1.0,scale_factor)*zoom)
         half_w=min(0.5,vis_w/2.0)
         return max(half_w,min(1.0-half_w,c))
     return max(0.0,min(1.0,c))
 
-def clamp_crop_y(crop_y,zoom=1.0):
+def clamp_crop_y(crop_y,zoom=1.0,visible=1.0):
     y=float(crop_y)
     z=max(1.0,float(zoom))
-    half_h=min(0.5,0.5/z)
+    half_h=min(0.5,0.5*visible/z)
     return max(half_h,min(1.0-half_h,y))
 
 def crop(clip,center,width,h=None,sw=None,sh=None,zoom=1.0,crop_y=0.5):
     z=max(1.0,min(4.0,float(zoom)))
     eff_center=clamp_center(center,width,h,sw,sh,z)
     ok=clip.SetProperty('Scaling',r.SCALE_FILL) and clip.SetProperty('Pan',(0.5-eff_center)*width*z)
-    if z>1.0001:
-        eff_y=clamp_crop_y(crop_y,z)
-        tilt=(eff_y-0.5)*h*z if h else 0.0
+    visible=visible_height(width,h,sw,sh)
+    tilt=(clamp_crop_y(crop_y,z,visible)-0.5)*h/visible*z if h else 0.0
+    if z>1.0001 or abs(tilt)>.01:
         ok=ok and clip.SetProperty('ZoomX',z) and clip.SetProperty('ZoomY',z) and clip.SetProperty('Tilt',tilt)
     require(ok,'Resolve could not set the shot position.')
 

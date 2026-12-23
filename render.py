@@ -8,6 +8,8 @@ PRESETS={'h264':'H.264 Master','hevc':'H.265 Master','prores':'ProRes 422 HQ'}
 RANGE_NAME=re.compile(r'Range-[0-9a-f]{20}\.mov')
 DEFAULT_EXPORT_DIR=Path.home()/'Desktop'
 MEDIA_ERROR='Could not process the video. Check the source file and free disk space.'
+# Cuts decoded together. Each one keeps its own scaler and frame buffers, up to 70 MB.
+CUT_BATCH=8
 REC709='setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709'
 
 def exact_rate(fps):
@@ -317,11 +319,14 @@ def export(b,d):
             shutil.rmtree(folder,ignore_errors=True)
 
 
-def shot_filter(cut, w, h):
-    """Match the preview's normalized framing on the original camera pixels."""
+def shot_filter(cut, w, h, tag=''):
+    """Match the preview's normalized framing on the original camera pixels.
+
+    tag keeps the link names apart when one graph holds several cuts.
+    """
     if cut[1] != 'split':
         zoom, y = cut[2:] if len(cut) == 4 else (1, .5)
-        return (f"crop=w='min(iw,ih*{w}/{h}/{zoom})':h=ih/{zoom}:"
+        return (f"crop=w='min(iw,ih*{w}/{h})/{zoom}':h='min(ih,iw*{h}/{w})/{zoom}':"
                 f"x=iw*{cut[1]}-ow/2:y=ih*{y}-oh/2:exact=1,scale={w}:{h},setsar=1")
 
     top, bottom = cut[2], cut[3]
@@ -332,10 +337,36 @@ def shot_filter(cut, w, h):
     panels = []
     for label, center, face, scale in [('a', top, top_y, top_scale), ('b', bottom, bottom_y, bottom_scale)]:
         panels.append(
-            f"[{label}]crop=w='min(iw,ih*{w}/{h}/{scale})':h=ih/2/{scale}:"
+            f"[{label}{tag}]crop=w='min(iw,ih*{w}/{h}/{scale})':h=ih/2/{scale}:"
             f"x='clip(iw*{center}-ow/2,0,iw-ow)':y='clip(ih*{face}-oh*0.42,0,ih-oh)':exact=1,"
-            f"scale={w}:{h//2},setsar=1[{label}out]")
-    return 'split[a][b];' + ';'.join(panels) + ';[aout][bout]vstack'
+            f"scale={w}:{h//2},setsar=1[{label}out{tag}]")
+    return f'split[a{tag}][b{tag}];' + ';'.join(panels) + f';[aout{tag}][bout{tag}]vstack'
+
+
+def cut_graph(cuts, end, cadence, w, h, tag_input, to_rec709):
+    """Frame several consecutive cuts in one decoding pass, starting at the first one."""
+    first = cuts[0][0]
+    ends = [c[0] for c in cuts[1:]] + [end]
+    graph = [f'{tag_input}fps={cadence}:start_time=0,format=yuv444p10le,split={len(cuts)}'
+             + ''.join(f'[in{i}]' for i in range(len(cuts)))]
+    # An odd crop offset in subsampled video corrupts chroma in FFmpeg's scaler, so
+    # the 4:4:4 conversion comes first.
+    for i, (cut, stop) in enumerate(zip(cuts, ends)):
+        graph.append(f'[in{i}]trim=start_frame={cut[0]-first}:end_frame={stop-first},setpts=PTS-STARTPTS,'
+                     + shot_filter(cut, w, h, i) + to_rec709 + f'[out{i}]')
+    return ';'.join(graph) + ';' + ''.join(f'[out{i}]' for i in range(len(cuts))) + f'concat=n={len(cuts)}'
+
+
+def prores_hq(w, h):
+    """Return encoder options for ProRes 422 HQ.
+
+    Apple's hardware encoder is much faster and slightly closer to the source. Its
+    software version loses color detail, so Macs without the hardware keep FFmpeg's.
+    """
+    hardware = ['-c:v','prores_videotoolbox','-profile:v','hq','-pix_fmt','p210le']
+    test = [media_tool('ffmpeg'),'-nostdin','-v','quiet','-f','lavfi','-i',f'color=s={w}x{h}','-frames:v','1',*hardware,'-f','null','-']
+    if subprocess.run(test).returncode == 0: return hardware
+    return ['-c:v','prores_ks','-profile:v','3','-pix_fmt','yuv422p10le']
 
 
 def color_filters(path):
@@ -377,8 +408,8 @@ def local_export(meta, cuts, movie, options, tr=lambda s:s, progress=lambda frac
     except (subprocess.CalledProcessError, ValueError): raise ValueError(tr(MEDIA_ERROR))
     with tempfile.TemporaryDirectory(dir=dest, prefix='.SocialClipper-') as tmp:
         target = Path(tmp)/('video'+ext)
-        # One encoder and continuous audio across cuts. Decode each interval on
-        # demand so a long clip never queues full-resolution frames in memory.
+        # One encoder and continuous audio across cuts. Decode a few cuts at a time
+        # so a long clip never queues full-resolution frames in memory.
         cmd = ffmpeg + ['-f','rawvideo','-pixel_format','yuv444p10le','-video_size',f'{w}x{h}',
                         '-framerate',cadence,'-i','pipe:0','-ss',str(offset),'-i',source]
         if movie and 'captionBand' in options:
@@ -393,9 +424,11 @@ def local_export(meta, cuts, movie, options, tr=lambda s:s, progress=lambda frac
                     f'[0:v]{REC709}[bg];[2:v]scale={w}:{h},{REC709}[fg];[bg][fg]overlay=format=auto,{REC709}[out]','-map','[out]']
         else:
             cmd += ['-map','0:v','-vf',REC709]
-        cmd += ['-map','1:a:0','-af','apad','-t',str(float(frames/exact))]
+        # Without -r, FFmpeg takes 120000/1001 for 120. The export then runs fast, and
+        # long ones gain a frame.
+        cmd += ['-map','1:a:0','-af','apad','-t',str(float(frames/exact)),'-r',cadence]
         if codec == 'prores':
-            cmd += ['-c:v','prores_ks','-profile:v','3','-pix_fmt','yuv422p10le','-c:a','pcm_s16le']
+            cmd += [*prores_hq(w,h),'-c:a','pcm_s16le']
         else:
             cmd += ['-c:v','libx264' if codec=='h264' else 'libx265','-pix_fmt','yuv420p',
                     '-c:a','aac','-b:a','192k','-movflags','+faststart']
@@ -410,13 +443,14 @@ def local_export(meta, cuts, movie, options, tr=lambda s:s, progress=lambda frac
             reader = threading.Thread(target=report,daemon=True)
             reader.start()
             try:
-                for cut, end in zip(cuts, [c[0] for c in cuts[1:]]+[frames]):
-                    start = cut[0]
-                    # An odd crop offset in subsampled video corrupts chroma in FFmpeg's scaler.
-                    graph = f'{tag_input}fps={cadence},format=yuv444p10le,' + shot_filter(cut,w,h) + to_rec709
+                for i in range(0, len(cuts), CUT_BATCH):
+                    batch = cuts[i:i+CUT_BATCH]
+                    start = batch[0][0]
+                    end = cuts[i+CUT_BATCH][0] if i+CUT_BATCH < len(cuts) else frames
+                    graph = cut_graph(batch, end, cadence, w, h, tag_input, to_rec709)
                     # Aim just before the frame so timestamp rounding cannot skip it.
                     seek = max(0, offset+float(start/exact)-.001)
-                    subprocess.run(ffmpeg+['-ss',f'{seek:.6f}','-i',source,'-an','-vf',graph,
+                    subprocess.run(ffmpeg+['-ss',f'{seek:.6f}','-i',source,'-an','-vf',graph,'-fps_mode','passthrough',
                                            '-frames:v',str(end-start),'-pix_fmt','yuv444p10le','-f','rawvideo','pipe:1'],
                                    stdout=encoder.stdin,check=True)
                 encoder.stdin.close()

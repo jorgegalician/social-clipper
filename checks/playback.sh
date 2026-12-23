@@ -51,7 +51,7 @@ for i in range(90):
     left = .06 if i%2 and (i<30 or i>=60) else .02
     right = .06 if i%2 and i>=30 else .02
     rows.append([[.3,left,.12,.1],[.7,right,.12,.1]])
-bridge.framing.analyze = lambda video,d: bridge.framing.detect(rows,d['frames'],d['fps'],d['words'],15)
+bridge.framing.analyze = lambda video,d,faces: bridge.framing.detect(rows,d['frames'],d['fps'],d['words'],15)
 clip = bridge.load(True)
 (root/'clip.json').write_text(json.dumps(clip))
 subprocess.run([bridge.media_tool('ffprobe'), '-v', 'error', clip['video']], check=True)

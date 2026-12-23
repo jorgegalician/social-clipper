@@ -55,6 +55,17 @@ UNIT = [
      unit('test_bridge.MediaTests.test_damaged_records_make_files_unknown'), 'AssertionError|Error:'),
     ('tracking after a save', 'bridge.py', '        try:track_media()\n        except Exception:traceback.print_exc()\n\nif', '        track_media()\n\nif',
      unit('test_bridge.MediaTests.test_tracking_problems_do_not_fail_a_finished_save'), 'ZeroDivisionError'),
+    ('snapped cuts on one frame', 'framing.py', '            shots = [s for s in shots if s[0] < frame]\n', '',
+     unit('test_framing.FramingTests.test_cuts_never_share_a_frame_after_snapping_to_edits'), 'AssertionError'),
+    ('face helper left running', 'bridge.py', 'if faces:faces.stop()', 'pass',
+     unit('test_bridge.BridgeTests.test_failed_transcription_stops_the_face_helper'), 'still running'),
+    ('cuts across decoding passes', 'render.py', 'trim=start_frame={cut[0]-first}', 'trim=start_frame={cut[0]}',
+     unit('test_export.OutputTests.test_many_cuts_keep_their_frames_and_high_rates'), 'AssertionError|Error:'),
+    ('exact high frame rates', 'render.py', "'-t',str(float(frames/exact)),'-r',cadence]", "'-t',str(float(frames/exact))]",
+     unit('test_export.OutputTests.test_many_cuts_keep_their_frames_and_high_rates'), '120000/1001'),
+    ('source taller than the Reel', 'render.py', "/{h})/{zoom}':h='min(ih,iw*{h}/{w})/{zoom}':", "/{h}/{zoom})':h=ih/{zoom}:",
+     unit('test_export.OutputTests.test_sources_taller_than_the_reel_keep_their_proportions'), 'AssertionError'),
+    ('caption pictures one at a time', 'studio.html', '    await sent;\n    if(!run)return;', '    if(!run)return;', JS, 'one picture may be in flight'),
     ('stopping a local export', 'bridge.py', "raise Cancelled('Cancelled.')", 'return',
      unit('test_export.OutputTests.test_terminate_stops_local_export_without_leftovers'), 'Cancelled not raised'),
     ('local build number', 'build.sh', 'number="$number.$ahead"', ':', unit('test_build'), 'AssertionError'),
@@ -83,6 +94,11 @@ HOST = [
     ('render of the open clip', 'names.contains(name), name != open,', 'names.contains(name),', 'edit', 'render of the open clip'),
     ('cancel before start', 'if closed || (op != nil && op == cancelledOp) { throw', 'if closed { throw', 'edit', 'cancel before start'),
     ('stuck helper', 'if job.isRunning { kill(job.processIdentifier, SIGKILL) }', '', 'edit', 'stuck helper'),
+    ('missed encoder exit', '''    private let done = DispatchSemaphore(value: 0)
+    init(of job: Process) { job.terminationHandler = { [done] _ in done.signal() } }
+    func wait() { done.wait(); done.signal() }''', '''    private let job: Process
+    init(of job: Process) { self.job = job }
+    func wait() { job.waitUntilExit() }''', 'edit', 'missed the end of an encoder'),
     ('repeated caption frames', 'for _ in 0..<repeats {try', 'for _ in 0..<1 {try', 'restore', 'Wrong caption strip|Incorrect ProRes'),
     ('edit pending on quit', 'return await flushSave()', 'return true', 'quit', 'LOST EDIT'),
 ]

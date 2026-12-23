@@ -247,6 +247,47 @@ class OutputTests(unittest.TestCase):
                         self.assertEqual(frames,[(first+i)%40 for i in range(40)])
 
     @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(),'requires FFmpeg')
+    def test_many_cuts_keep_their_frames_and_high_rates(self):
+        ffmpeg=['/opt/homebrew/bin/ffmpeg','-nostdin','-v','error']
+        with tempfile.TemporaryDirectory() as folder:
+            for label,rate in [(47.952,'48000/1001'),(119.88,'120000/1001')]:
+                source=Path(folder)/f'{label}.mp4'
+                # Brightness counts frames. A bright right half shows which cut was used.
+                subprocess.run(ffmpeg+['-f','lavfi','-i',f"color=gray:s=64x36:r={rate},format=yuv420p,geq=lum='40+4*mod(N,20)+100*gte(X,32)':cb=128:cr=128",
+                    '-f','lavfi','-i','anullsrc','-frames:v','400','-shortest','-crf','2','-preset','ultrafast',str(source)],check=True)
+                # More cuts than one decoding pass holds, including cuts of a single frame.
+                starts=[0,1,2,9,20,21,40,55,70,71,90,130,131,150,170,200,230,299]
+                cuts=[[frame,(.2,.8)[i%2]] for i,frame in enumerate(starts)]
+                self.assertGreater(len(cuts),2*render.CUT_BATCH)
+                for codec in ('h264','prores'):
+                    with self.subTest(rate=rate,codec=codec):
+                        meta=dict(w=18,h=32,fps=label,frames=300,path=str(source),offset=0)
+                        out=render.local_export(meta,cuts,None,dict(codec=codec,exportDir=folder))['file']
+                        self.assertEqual(subprocess.check_output(['/opt/homebrew/bin/ffprobe','-v','error','-select_streams','v',
+                            '-show_entries','stream=r_frame_rate','-of','csv=p=0',out],text=True).strip(),rate)
+                        luma=subprocess.check_output(ffmpeg+['-i',out,'-vf','extractplanes=y,crop=1:1:8:16','-pix_fmt','gray10le','-f','rawvideo','-'])
+                        frames=[round((int.from_bytes(luma[i:i+2],'little')/4-40)/4) for i in range(0,len(luma),2)]
+                        cut=[sum(s<=i for s in starts)-1 for i in range(300)]
+                        self.assertEqual(frames,[i%20+25*(cut[i]%2) for i in range(300)])
+
+    @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(),'requires FFmpeg')
+    def test_sources_taller_than_the_reel_keep_their_proportions(self):
+        ffmpeg=['/opt/homebrew/bin/ffmpeg','-nostdin','-v','error','-y']
+        with tempfile.TemporaryDirectory() as folder:
+            source=Path(folder)/'tall.mp4'
+            subprocess.run(ffmpeg+['-f','lavfi','-i','color=black:s=180x480:r=30,drawbox=x=60:y=210:w=60:h=60:color=white:t=fill',
+                '-f','lavfi','-i','anullsrc','-frames:v','4','-shortest','-crf','2',str(source)],check=True)
+            for cut,size,top in ([0,.5],60,130),([0,.5,1,.6],60,82),([0,.5,2,.5],120,100):
+                with self.subTest(cut=cut):
+                    meta=dict(w=180,h=320,fps=30.0,frames=4,path=str(source),offset=0)
+                    out=render.local_export(meta,[cut],None,dict(codec='h264',exportDir=folder))['file']
+                    raw=subprocess.check_output(ffmpeg+['-i',out,'-frames:v','1','-pix_fmt','gray','-f','rawvideo','-'])
+                    lit=[i for i,v in enumerate(raw) if v>128]
+                    columns,rows={i%180 for i in lit},{i//180 for i in lit}
+                    for value,expected in ((len(columns),size),(len(rows),size),(min(rows),top)):
+                        self.assertAlmostEqual(value,expected,delta=1)
+
+    @unittest.skipUnless(Path('/opt/homebrew/bin/ffmpeg').exists(),'requires FFmpeg')
     def test_local_export_converts_to_tagged_rec709(self):
         ffmpeg=['/opt/homebrew/bin/ffmpeg','-nostdin','-v','error']
         def tags(space,trc,prim,range='tv'):
@@ -283,17 +324,17 @@ class OutputTests(unittest.TestCase):
         import re
         ffmpeg=['/opt/homebrew/bin/ffmpeg','-nostdin','-v','error','-y']
         # Run the overlay filter shipped in main.swift, at its real caption position.
-        graph=re.search(r'"-vf","(format=rgba[^"]+)"',Path(__file__).with_name('main.swift').read_text()).group(1)
+        graph,encoder=re.search(r'"-vf","(format=rgba[^"]+)","-r",rate,(.+?),targetMovie',Path(__file__).with_name('main.swift').read_text()).groups()
         w,h=180,320
-        graph=graph.replace('\\(h/4)',str(h//4)).replace('\\(w)',str(w)).replace('\\(h)',str(h))
+        graph=graph.replace('\\(top)',str(h//4)).replace('\\(w)',str(w)).replace('\\(h)',str(h))
         self.assertNotIn('\\',graph)
         with tempfile.TemporaryDirectory() as folder:
             source,movie=Path(folder)/'source.mp4',Path(folder)/'captions.mov'
             subprocess.run(ffmpeg+['-f','lavfi','-i','color=gray:s=320x180:r=30:d=1','-f','lavfi','-i','anullsrc','-shortest',str(source)],check=True)
             for color in ('ffde73','ff0000','00ff00','0000ff','ffffff'):
-                png=subprocess.check_output(ffmpeg+['-f','lavfi','-i',f'color=0x{color}:s={w}x{h//2}:r=30,format=rgba','-frames:v','10','-c:v','png','-f','image2pipe','-'])
-                subprocess.run(ffmpeg+['-f','image2pipe','-framerate','30','-vcodec','png','-i','pipe:0','-vf',graph,
-                                       '-c:v','prores_ks','-profile:v','4','-alpha_bits','16',str(movie)],input=png,check=True)
+                strip=(bytes.fromhex(color)+b'\xff')*(w*(h//2)*10)
+                subprocess.run(ffmpeg+['-f','rawvideo','-pix_fmt','rgba','-s',f'{w}x{h//2}','-framerate','30','-i','pipe:0','-vf',graph,
+                                       *json.loads(f'[{encoder}]'),str(movie)],input=strip,check=True)
                 meta=dict(w=w,h=h,fps=30.0,frames=10,path=str(source),offset=0)
                 out=render.local_export(meta,[[0,.5]],movie,dict(codec='prores',exportDir=folder))['file']
                 pixel=subprocess.check_output(ffmpeg+['-i',out,'-frames:v','1','-vf','scale=in_color_matrix=bt709,format=rgb24,crop=1:1:90:160','-f','rawvideo','-'])

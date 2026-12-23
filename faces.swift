@@ -168,14 +168,10 @@ var rows = [[[Double]]]()
 var next = 0.0
 let step = 1.0 / sampleRate
 
-while let buffer = output.copyNextSampleBuffer() {
-    let t = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
-    if t + 0.001 < next { continue }
-    next += step
+func faces(in img: CVPixelBuffer) -> [[Double]] {
     autoreleasepool {
         let req = VNDetectFaceLandmarksRequest()
         req.revision = VNDetectFaceLandmarksRequestRevision3
-        guard let img = CMSampleBufferGetImageBuffer(buffer) else { return }
         try? VNImageRequestHandler(cvPixelBuffer: img).perform([req])
         var row = [[Double]]()
         for face in req.results ?? [] {
@@ -198,9 +194,26 @@ while let buffer = output.copyNextSampleBuffer() {
             func r4(_ v: Double) -> Double { (v * 10000.0).rounded() / 10000.0 }
             row.append([r4(Double(b.midX)), r4(innerH), r4(outerH), r4(Double(b.width)), r4(outerW), r4(1.0 - Double(b.midY))])
         }
-        rows.append(row)
+        return row
     }
 }
+
+// Vision nearly doubles its speed with a second image in flight. More do not help.
+let slots = DispatchSemaphore(value: 2), lock = NSLock(), pending = DispatchGroup()
+while let buffer = output.copyNextSampleBuffer() {
+    let t = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
+    if t + 0.001 < next { continue }
+    next += step
+    guard let img = CMSampleBufferGetImageBuffer(buffer) else { continue }
+    slots.wait()
+    let i = lock.withLock { rows.append([]); return rows.count - 1 }
+    DispatchQueue.global(qos: .userInitiated).async(group: pending) {
+        let row = faces(in: img)
+        lock.withLock { rows[i] = row }
+        slots.signal()
+    }
+}
+pending.wait()
 guard reader.status == .completed else { exit(1) }
 
 let audio = extractAudioFeatures(asset: asset, count: rows.count)
