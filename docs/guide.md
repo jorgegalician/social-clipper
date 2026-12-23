@@ -35,9 +35,9 @@ Toggle **Suggest split screen when both speak** in Settings to include or disabl
 For one continuous shot, choose **Edit → Single shot**. **Multiple shots** brings back your previous speaker choices and cuts. Both setups are saved with the clip.
 
 <details>
-<summary>Time a brief split screen</summary>
+<summary>Add a cut and time a split screen</summary>
 
-![Nudging the start of a split screen and cutting back to a close-up](demo/cuts.gif)
+![Adding a cut, choosing a split screen, dragging the cut earlier and previewing it](demo/cuts.gif)
 
 </details>
 
@@ -49,7 +49,14 @@ Use the time buttons to switch camera views. The app initially matches seats in 
 
 **Restore** brings a removed person back without undoing other edits. **Reset to auto** resets cuts and keeps people, custom framing and exclusions.
 
-![Switching a shot from MrBeast to Joe Rogan and then showing both speakers](demo/speakers.gif)
+![Switching a shot from Joe Rogan to MrBeast, then to a split screen, and playing it](demo/speakers.gif)
+
+<details>
+<summary>Reframe a speaker</summary>
+
+![Zooming in on Joe Rogan by dragging a corner of the crop box, then moving the box](demo/reframe.gif)
+
+</details>
 
 ## Check social overlays
 
@@ -62,6 +69,8 @@ Captions stay horizontally centered in both preview and export at **Upper**, **M
 For stacked shots, try **Middle** and a smaller size to keep the words between the speakers’ faces. The chosen **Size** is a maximum. Longer phrases wrap to two lines and shrink as needed.
 
 When you drag the caption box, hold Option to bypass center snapping. Arrow keys move the selected box one output pixel, or ten with Shift.
+
+![Dragging the caption box to the top, narrowing it to two lines and moving it below the face](demo/captions.gif)
 
 Changing a style’s defaults leaves existing drafts with their saved look.
 

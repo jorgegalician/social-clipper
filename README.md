@@ -6,6 +6,26 @@ Turn a marked section of a DaVinci Resolve interview into a vertical Reel. Revie
 
 ![The interview keeps playing as captions switch between Bounce, Sticker, Punch, and Typewriter](docs/demo/styles.gif)
 
+### Choose who is on screen
+
+Click a shot, then pick a speaker or a split screen.
+
+![Switching a shot from Joe Rogan to MrBeast, then to a split screen, and playing it](docs/demo/speakers.gif)
+
+### Adjust the cuts
+
+Cut at the playhead, drag the cut to the right word and preview it.
+
+![Adding a cut, choosing a split screen, dragging the cut earlier and previewing it](docs/demo/cuts.gif)
+
+### Place the captions
+
+Drag the caption box to move it. Drag an edge or corner to resize it and rewrap the text.
+
+![Dragging the caption box to the top, narrowing it to two lines and moving it below the face](docs/demo/captions.gif)
+
+The [user guide](docs/guide.md) also shows reframing a speaker and correcting the transcript.
+
 Demo footage from [The Joe Rogan Experience #2527 with MrBeast](https://www.youtube.com/watch?v=rTKu9wxEFFo&t=1541s).
 
 ## Documentation
