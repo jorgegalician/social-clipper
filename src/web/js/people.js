@@ -156,29 +156,10 @@ function placePerson(view,x,y,seat=-1){
  if(input){input.focus();input.select()}
 }
 function syncReframeUI(view,k,id){
- const box=clampedSeatBox(view,k);
- if(reframeEls?.box){
-  reframeEls.box.style.left=(box.left*100)+'%';
-  reframeEls.box.style.top=(box.top*100)+'%';
-  reframeEls.box.style.width=(box.visW*100)+'%';
-  reframeEls.box.style.height=(box.visH*100)+'%'
- }
+ if(reframeEls)syncCropEditor(reframeEls,view,k,isSeatReframed(view,k));
  if(reframeEls?.pin){
   reframeEls.pin.style.left=Math.max(14,Math.min(86,view.centers[k]*100))+'%';
   reframeEls.pin.style.top=Math.min(82,100*(view.faceY[k]??.28)+14+(k%2)*15)+'%'
- }
- if(reframeEls?.zoomIn){
-  const zPct=Math.round(box.z*100);
-  reframeEls.zoomIn.value=String(zPct);
-  reframeEls.zoomOut.textContent=zPct+'%';
-  reframeEls.xIn.value=String(Math.round(box.cx*1000));
-  reframeEls.xOut.textContent=(box.cx*100).toFixed(1)+'%';
-  reframeEls.yIn.value=String(Math.round(box.cy*1000));
-  reframeEls.yOut.textContent=(box.cy*100).toFixed(1)+'%';
-  const yDisabled=box.z<=1.001;
-  reframeEls.yIn.disabled=yDisabled;
-  reframeEls.yRow.classList.toggle('disabled',yDisabled);
-  reframeEls.resetBtn.disabled=!isSeatReframed(view,k)
  }
  redraw()
 }
@@ -203,144 +184,20 @@ function renderCropOverlay(view){
  const overlay=$('#cropOverlay'),bar=$('#reframeBar');
  overlay.replaceChildren();bar.replaceChildren();reframeEls=null;
  const k=activeReframeSeat(view);
- if(k<0){overlay.hidden=true;bar.hidden=true;return}
- const id=placing,person=d.people[id];
- overlay.hidden=false;bar.hidden=false;
- const boxEl=document.createElement('div');
- boxEl.className='cropBox';
- boxEl.style.setProperty('--pc',person.color);
- const gh=document.createElement('div');gh.className='cropGridH';
- const gv=document.createElement('div');gv.className='cropGridV';
- boxEl.append(gh,gv);
- const corners=[['nw',-1,-1],['ne',1,-1],['sw',-1,1],['se',1,1]];
- for(const [cls,sx,sy] of corners){
-  const h=document.createElement('div');h.className='cropHandle '+cls;
-  h.onpointerdown=e=>{
-   e.stopPropagation();e.preventDefault();
-   h.setPointerCapture?.(e.pointerId);
-   boxEl.classList.add('dragging');
-   const rect=$('#wide').getBoundingClientRect();
-   const start=clampedSeatBox(view,k);
-   const ax=start.cx-sx*start.halfW,ay=start.cy-sy*start.halfH;
-   const boxAspect=targetAspect();
-   const maxHy=sy>0?(1-ay):ay;
-   const maxHx=(sx>0?(1-ax):ax)*start.scaleFactor;
-   const maxH=Math.min(1,maxHy,maxHx);
-   const onMove=ev=>{
-    const px=(ev.clientX-rect.left)/Math.max(1,rect.width);
-    const py=(ev.clientY-rect.top)/Math.max(1,rect.height);
-    const dxPx=(px-ax)*sx*rect.width,dyPx=(py-ay)*sy*rect.height;
-    const newHPx=(dxPx*boxAspect+dyPx)/(boxAspect*boxAspect+1);
-    const newH=Math.max(1/3,Math.min(maxH,newHPx/Math.max(1,rect.height)));
-    const newZ=roundFrac(Math.max(1,Math.min(3,1/newH)),3);
-    const newW=newH/start.scaleFactor;
-    const newCx=ax+sx*newW/2,newCy=ay+sy*newH/2;
-    ensureSeatArrays(view,k);
-    view.zooms[k]=newZ<=1.001?1:newZ;
-    setSeatPosition(view,k,newCx,newZ<=1.001?.5:newCy);
-    ensureFollowOnReframe();
-    syncReframeUI(view,k,id)
-   };
-   const onUp=()=>{
-    boxEl.classList.remove('dragging');
-    h.onpointermove=null;h.onpointerup=null;h.onpointercancel=null;
-    commitReframe(view)
-   };
-   h.onpointermove=onMove;h.onpointerup=onUp;h.onpointercancel=onUp
-  };
-  boxEl.append(h)
- }
- boxEl.onpointerdown=e=>{
-  if(e.target.classList?.contains('cropHandle'))return;
-  e.stopPropagation();e.preventDefault();
-  boxEl.setPointerCapture?.(e.pointerId);
-  boxEl.classList.add('dragging');
-  const rect=$('#wide').getBoundingClientRect();
-  const start=clampedSeatBox(view,k);
-  const startX=e.clientX,startY=e.clientY;
-  let moved=false;
-  const onMove=ev=>{
-   const dx=(ev.clientX-startX)/Math.max(1,rect.width);
-   const dy=(ev.clientY-startY)/Math.max(1,rect.height);
-   if(Math.abs(ev.clientX-startX)>2||Math.abs(ev.clientY-startY)>2)moved=true;
-   setSeatPosition(view,k,start.cx+dx,start.z>1.001?start.cy+dy:start.cy);
-   ensureFollowOnReframe();
-   syncReframeUI(view,k,id)
-  };
-  const onUp=()=>{
-   boxEl.classList.remove('dragging');
-   boxEl.onpointermove=null;boxEl.onpointerup=null;boxEl.onpointercancel=null;
-   if(moved)commitReframe(view)
-  };
-  boxEl.onpointermove=onMove;boxEl.onpointerup=onUp;boxEl.onpointercancel=onUp
- };
- boxEl.addEventListener('wheel',e=>{
-  e.preventDefault();
-  const nextZ=seatZoom(view,k)*Math.exp(-e.deltaY*0.004);
-  setSeatZoom(view,k,nextZ);
-  ensureFollowOnReframe();
-  syncReframeUI(view,k,id);
-  scheduleSave()
- },{passive:false});
- overlay.append(boxEl);
-
- const head=document.createElement('div');head.className='reframe-head';
- const title=document.createElement('span');title.className='reframe-title';title.style.setProperty('--pc',person.color);
- const dot=document.createElement('span');dot.className='reframe-dot';
- title.append(dot,tr('reframeTitle',{name:personName(id)}));
- const btns=document.createElement('div');btns.className='reframe-btns';
- const resetBtn=makeButton(tr('resetFraming'),()=>{
-  resetSeatFraming(view,k);
-  syncReframeUI(view,k,id);
-  commitReframe(view)
- },'reframe-reset');
- const doneBtn=makeButton(tr('done'),()=>{
-  placing=null;renderPeople(view);redraw(true)
- },'reframe-done');
- btns.append(resetBtn,doneBtn);
- head.append(title,btns);
- bar.append(head);
-
- const mkRow=(label,min,max,cls)=>{
-  const row=document.createElement('label');row.className='reframe-row '+cls;
-  const lbl=document.createElement('span');lbl.textContent=label;
-  const input=document.createElement('input');input.type='range';input.min=min;input.max=max;input.step=1;
-  const out=document.createElement('output');
-  row.append(lbl,input,out);
-  bar.append(row);
-  return {row,input,out}
- };
- const zCtrl=mkRow(tr('zoom'),100,300,'reframe-zoom');
- const xCtrl=mkRow(tr('horizontal'),0,1000,'reframe-x');
- const yCtrl=mkRow(tr('vertical'),0,1000,'reframe-y');
- zCtrl.input.oninput=()=>{
-  setSeatZoom(view,k,Number(zCtrl.input.value)/100);
-  ensureFollowOnReframe();
-  syncReframeUI(view,k,id);
-  scheduleSave()
- };
- zCtrl.input.onchange=()=>commitReframe(view);
- xCtrl.input.oninput=()=>{
-  setSeatPosition(view,k,Number(xCtrl.input.value)/1000,null,{syncFaceY:false});
-  ensureFollowOnReframe();
-  syncReframeUI(view,k,id);
-  scheduleSave()
- };
- xCtrl.input.onchange=()=>commitReframe(view);
- yCtrl.input.oninput=()=>{
-  setSeatPosition(view,k,view.centers[k],Number(yCtrl.input.value)/1000);
-  ensureFollowOnReframe();
-  syncReframeUI(view,k,id);
-  scheduleSave()
- };
- yCtrl.input.onchange=()=>commitReframe(view);
- const note=document.createElement('p');note.style.margin='0';
- note.textContent=tr(d.views.length<2?'reframeClipHint':'reframeViewHint');
- bar.append(note);
-
- const pins=$('#pins').querySelectorAll('.pin');
- const pinEl=[...pins].find(el=>Number(el.dataset.seat)===k)||null;
- reframeEls={box:boxEl,pin:pinEl,zoomIn:zCtrl.input,zoomOut:zCtrl.out,xIn:xCtrl.input,xOut:xCtrl.out,yIn:yCtrl.input,yOut:yCtrl.out,yRow:yCtrl.row,resetBtn};
+ overlay.hidden=bar.hidden=k<0;
+ if(k<0)return;
+ const id=placing;
+ reframeEls=cropEditor(overlay,bar,view,k,{
+  color:d.people[id].color,
+  title:personName(id),
+  note:tr(d.views.length<2?'reframeClipHint':'reframeViewHint'),
+  zoom:z=>setSeatZoom(view,k,z),
+  reset:()=>resetSeatFraming(view,k),
+  changed(){ensureFollowOnReframe();syncReframeUI(view,k,id)},
+  commit:()=>commitReframe(view),
+  done(){placing=null;renderPeople(view);redraw(true)}
+ });
+ reframeEls.pin=[...$('#pins').querySelectorAll('.pin')].find(el=>Number(el.dataset.seat)===k)||null;
  syncReframeUI(view,k,id)
 }
 $('#wide').onclick=e=>{
@@ -386,7 +243,8 @@ function renderPeople(view){
  $('#peopleTitle').textContent=tr('peopleTitle',{n:count});
  $('#newPerson').textContent=tr(placing===d.people.length?'cancel':'addSpeaker');
  $('#sourceView').classList.toggle('placing',placing!==null&&editingSeat<0);
- $('#placeHint').textContent=tr(placing===null?'peopleHint':placing===d.people.length?'placeNew':editingSeat>=0?'reframeHint':'placeExisting');
+ $('#placeHint').hidden=editingSeat>=0;
+ $('#placeHint').textContent=tr(placing===null?'peopleHint':placing===d.people.length?'placeNew':'placeExisting');
  const times=$('#viewTimes'),pins=$('#pins'),list=$('#peopleList');
  times.replaceChildren();pins.replaceChildren();list.replaceChildren();
  times.hidden=d.views.length<2;
@@ -415,34 +273,40 @@ function renderPeople(view){
   const input=document.createElement('input');input.className='personName';input.id='personName'+id;
   input.maxLength=40;input.value=name;input.setAttribute('aria-label',tr('speaker',{n:id+1}));
   input.onfocus=()=>{if(playing)pausePlayer();input.select()};
+  // Only as wide as the name, so the rest of the row can start reframing.
+  const nameBox=document.createElement('span');nameBox.className='nameBox';nameBox.dataset.name=name;nameBox.append(input);
   input.oninput=()=>{
+   nameBox.dataset.name=input.value;
    p.name=input.value.trim();
    if(pin)pin.textContent=personName(id);
    scheduleSave()
   };
-  input.onchange=()=>{input.value=personName(id);renderFramingChoices(view);renderShots();save()};
+  input.onchange=()=>{nameBox.dataset.name=input.value=personName(id);renderFramingChoices(view);renderShots();save()};
   const detail=document.createElement('small');
   detail.textContent=personDetailText(view,id,counts);
-  info.append(input,detail);
+  info.append(nameBox,detail);
   let pin;
   if(k>=0&&p.active){
    const face=document.createElement('canvas');face.width=face.height=80;face.dataset.seat=k;
    face.title=tr('reframe');
    face.onclick=()=>choosePlacement(id);
    row.append(face);
+   row.classList.add('reframable');
+   row.onclick=e=>{if([row,info,detail].includes(e.target))choosePlacement(id)};
    pin=makeButton(name,()=>{
     if(placing!==null)placePerson(view,view.centers[k],view.faceY[k]??.28,k);
     else{input.focus();input.select()}
    },'pin'+(placing===id?' editing':''));
    pin.dataset.seat=k;
+   if(editingSeat>=0&&placing!==id)pin.title=tr('swapPlaces');
    pin.style.setProperty('--pc',p.color);
    pin.style.left=Math.max(14,Math.min(86,view.centers[k]*100))+'%';
    pin.style.top=Math.min(82,100*(view.faceY[k]??.28)+14+(k%2)*15)+'%';
    pins.append(pin)
   }
   row.append(info);
-  if(p.active){
-   const place=makeButton(tr(k<0?'linkHere':'reframe'),()=>choosePlacement(id),'placePerson');
+  if(p.active&&k<0){
+   const place=makeButton(tr('linkHere'),()=>choosePlacement(id),'placePerson');
    place.setAttribute('aria-pressed',placing===id);
    row.append(place)
   }

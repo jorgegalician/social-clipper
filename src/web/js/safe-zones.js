@@ -22,7 +22,7 @@ const guideIcons={
 function renderGuides(){
  const layer=$('#guides');
  const showArea=$('#showGuides').checked,showUI=$('#showUI').checked;
- $('#platform').hidden=!(showUI||showArea);
+ $('#platform').disabled=!(showUI||showArea);
  layer.hidden=!d||!(showArea||showUI);
  if(layer.hidden)return;
  const p=platforms[$('#platform').value],z=safeZone();

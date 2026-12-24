@@ -56,7 +56,7 @@ async function load(action="load",uid=null){
  }catch(e){
   // The previous clip is still loaded when a new one is cancelled.
   if(wasCancelled(e)&&d){$('#source').value=d.id[1];cancelStatus(e,'loadCancelled');return}
-  d=null;sound=null;captionBox.hidden=$('#stylePanel').hidden=true;$('#guideBar').hidden=true;$('#reframeBadge').hidden=true;renderGuides();lastScreenSig=null;lastFootageSig=null;activeV.removeAttribute('src');activeV.load();for(const el of [screenCanvas,$('#footage')])el.getContext('2d').clearRect(0,0,el.width,el.height);$('#title').textContent='';$('#intro').hidden=false;$('#dockSplitter').hidden=true;$('#timelineDock').hidden=true;for(let id of ['nav','#people','#filters','#gallery','#lines','#hint','#retranscribe','#framing','.options'])$(id).hidden=true;
+  d=null;sound=null;captionBox.hidden=$('#stylePanel').hidden=true;$('#guideBar').hidden=true;$('#reframeBadge').hidden=true;renderGuides();lastScreenSig=null;lastFootageSig=null;activeV.removeAttribute('src');activeV.load();for(const el of [screenCanvas,$('#footage')])el.getContext('2d').clearRect(0,0,el.width,el.height);$('#title').textContent='';$('#intro').hidden=false;$('#dockSplitter').hidden=true;$('#timelineDock').hidden=true;for(let id of ['nav','#people','#filters','#gallery','#lines','#retranscribe','#framing','.options'])$(id).hidden=true;
   if(wasCancelled(e))cancelStatus(e,'loadCancelled');else status(String(e),true)
  }finally{lock(false);$('main').inert=!d;$('#timelineDock').inert=!d}
 }

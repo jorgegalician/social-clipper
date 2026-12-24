@@ -9,7 +9,7 @@ function tab(edit,focus=false,people=false){
  $('#stylePanel').hidden=true;$('#editStyle').hidden=false;
  for(let id of ['#filters','#gallery'])$(id).hidden=edit||focus||people;
  syncCaptionBox();
- $('#lines').hidden=$('#hint').hidden=$('#retranscribe').hidden=!edit;
+ $('#lines').hidden=$('#retranscribe').hidden=!edit;
  $('#looks').setAttribute('aria-pressed',!edit&&!focus&&!people);$('#edit').setAttribute('aria-pressed',edit);
  if(wasPlacing||(singleShot&&focus))redraw(true);else if(d)$('figure').classList.toggle('can-reframe',!!previewReframeTarget());
  highlight();
@@ -21,7 +21,7 @@ function transcript(){
  $('#lines').replaceChildren();shownLine=-1;
  groups.forEach((g,i)=>{
   let div=document.createElement('div'),b=document.createElement('button'),input=document.createElement('input');
-  b.textContent='▶ '+fmt(g.start);b.onclick=()=>{playFrom(g.start+.01)};
+  b.textContent='▶ '+fmt(g.start);b.title=tr('playFromHere');b.onclick=()=>{playFrom(g.start+.01)};
   input.value=g.text;input.setAttribute('aria-label',tr('captionAria',{n:i+1}));input.maxLength=90;
   input.onfocus=()=>{pausePlayer(g.start+.06)};
   input.oninput=()=>{g.text=input.value;redraw();scheduleSave()};

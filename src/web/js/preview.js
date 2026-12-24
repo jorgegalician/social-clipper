@@ -152,7 +152,7 @@ $('figure').addEventListener('wheel',e=>{
  }
  const nextZ=seatZoom(target.view,target.k)*Math.exp(-e.deltaY*0.004);
  if(target.single){
-  const slider=$('#singleZoom');slider.value=nextZ;slider.oninput({target:slider});return
+  setSingleZoom(nextZ);redraw();scheduleSave();return
  }
  setSeatZoom(target.view,target.k,nextZ);
  ensureFollowOnReframe();syncReframeUI(target.view,target.k,target.id);

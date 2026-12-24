@@ -10,7 +10,7 @@
 
 ![Resolve playhead before, inside, and after the highlighted 39-second selection](demo/range.gif)
 
-For an existing vertical Reel, clear the timeline marks and click **Load active**. Choose **Save to new timeline** to put the changes on a copy. Previous generated caption tracks are disabled there. Generated framing tracks are disabled only when you choose new framing. The preview is approximate for rotated, cropped, letterboxed or otherwise complex framing, and exporting that video requires **Save to new timeline**.
+For an existing vertical Reel, clear the timeline marks and click **Load active timeline**. Choose **Save to new timeline** to put the changes on a copy. Previous generated caption tracks are disabled there. Generated framing tracks are disabled only when you choose new framing. The preview is approximate for rotated, cropped, letterboxed or otherwise complex framing, and exporting that video requires **Save to new timeline**.
 
 ### Sections with several clips
 

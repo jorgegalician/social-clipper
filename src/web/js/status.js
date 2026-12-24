@@ -41,5 +41,5 @@ $('#cancel').onclick=()=>{
  cancelled=true;$('#cancel').disabled=true;statusKey('cancelling');
  send('cancelJob',{op:jobId}).catch(()=>{})
 };
-function lock(on){busy=on;syncHistory();document.body.classList.toggle('busy',on);$('#statusSpinner').hidden=!on;$('#loadingOverlay').hidden=!on;if(!on){setProgress(null);$('#cancel').hidden=true}for(let id of ['#source','#settingsBtn'])$(id).disabled=on;$('main').inert=on;$('#timelineDock').inert=on;$('#reload').disabled=$('#marks').disabled=$('#captions').disabled=on;$('#apply').disabled=on||!d;syncGalleryAnimation()}
+function lock(on){busy=on;syncHistory();document.body.classList.toggle('busy',on);$('#loadingOverlay').hidden=!on;if(!on){setProgress(null);$('#cancel').hidden=true}for(let id of ['#source','#settingsBtn'])$(id).disabled=on;$('main').inert=on;$('#timelineDock').inert=on;$('#reload').disabled=$('#marks').disabled=$('#captions').disabled=on;$('#apply').disabled=on||!d;syncGalleryAnimation()}
 

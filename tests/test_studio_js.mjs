@@ -244,7 +244,6 @@ assert.equal(sentMessages[0].key, 'keyA', 'Flushed save must carry originating t
 assert.equal(sentMessages[1].action, 'load', 'Load must follow flushed save');
 assert.equal(documentStub.querySelector('#status').className, '', 'Load should complete without error');
 assert.equal(documentStub.querySelector('#clock').textContent, '0:00 / 0:05', 'Load should start playhead at 0:00');
-assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer spinner should hide after load finishes');
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Workspace loading overlay should hide after load finishes');
 
 // A pending text edit is undoable before its autosave fires. Replaying a
@@ -391,7 +390,6 @@ for (const platform of ['reels', 'tiktok', 'shorts']) {
 }
 
 api.lock(true);
-assert.equal(documentStub.querySelector('#statusSpinner').hidden, false, 'Footer spinner must be visible while busy');
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, false, 'Loading overlay must be visible while busy');
 api.setProgress(42);
 assert.equal(documentStub.querySelector('#loadingProgress').hidden, false, 'Progress bar must be visible when percentage is set');
@@ -403,7 +401,6 @@ api.setProgress(101);
 assert.equal(progressFill.style.transform, 'translateX(0%)');
 api.lock(false);
 assert.equal(progressFill.style.transform, 'translateX(-100%)');
-assert.equal(documentStub.querySelector('#statusSpinner').hidden, true, 'Footer spinner must hide when idle');
 assert.equal(documentStub.querySelector('#loadingOverlay').hidden, true, 'Loading overlay must hide when idle');
 assert.equal(documentStub.querySelector('#loadingProgress').hidden, true, 'Progress bar must reset when idle');
 
@@ -692,8 +689,8 @@ const nameInput = documentStub.querySelector('#filename');
 assert.equal(nameInput.value, '');
 assert.match(nameInput.placeholder, /^SC \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}$/);
 assert.equal(api.exportOptions().filename, nameInput.placeholder);
-assert.equal(documentStub.querySelector('#nameField').hidden, false);
-assert.equal(documentStub.querySelector('#videoFields').hidden, true);
+assert.equal(documentStub.querySelector('#filename').disabled, false);
+assert.equal(documentStub.querySelector('#videoFields').disabled, true);
 nameInput.value = 'Guest Quote';
 api.showDelivery(false);
 api.showDelivery(true);
@@ -708,8 +705,8 @@ assert.equal(api.exportOptions().filename, nameInput.placeholder);
 documentStub.querySelector('#auto').checked = false;
 documentStub.querySelector('#videoOut').checked = false;
 api.exportState();
-assert.equal(documentStub.querySelector('#nameField').hidden, true);
-assert.equal(documentStub.querySelector('#videoFields').hidden, true);
+assert.equal(documentStub.querySelector('#filename').disabled, true);
+assert.equal(documentStub.querySelector('#videoFields').disabled, true);
 api.showDelivery(false);
 
 // Long clips format hours cleanly, scale max zoom, and keep ruler ticks sparse.

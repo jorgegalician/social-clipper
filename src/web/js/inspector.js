@@ -14,7 +14,7 @@ function renderInspector(){
   const title=document.createElement('span');title.className='insp-title';
   title.textContent=tr('fullSplitInfo');
   const backBtn=document.createElement('button');backBtn.textContent=tr('backToCuts');
-  backBtn.style.cssText='background:#3d374c;font-size:12px;padding:5px 10px';
+  backBtn.style.cssText='font-size:12px;padding:5px 10px';
   backBtn.onclick=()=>{fullSplit=false;changeShots()};
   head.append(title,backBtn);
   const note=document.createElement('p');note.textContent=tr('fullSplitNote');

@@ -96,13 +96,21 @@ async function verifyEditor(check, wait, report) {
   $('#framingChoices').children[0].click();
   checkShot(check,'left');
   $('.reframe-done').click();
-  document.querySelectorAll('#peopleList .placePerson')[1].click();
+  document.querySelectorAll('#peopleList .person canvas')[1].click();
   check(!$('#cropOverlay').hidden && !$('#reframeBar').hidden && !$('#reframeBadge').hidden,'reframe overlay visible');
+  check($('#placeHint').hidden,'one hint while reframing');
+  $('.reframe-done').click();
+  const nameInput=$('#peopleList .personName');
+  check(nameInput.offsetWidth<$('#peopleList .personInfo').offsetWidth/2,'the name field is only as wide as the name');
+  nameInput.click();
+  check($('#reframeBar').hidden,'clicking a name must not reframe');
+  document.querySelectorAll('#peopleList .person')[1].click();
+  check(!$('#reframeBar').hidden,'clicking a person row reframes');
   checkShot(check,'right');
   $('.reframe-done').click();
   check($('#cropOverlay').hidden && $('#reframeBar').hidden && $('#reframeBadge').hidden,'reframe overlay closed');
   checkShot(check,'left');
-  document.querySelectorAll('#peopleList .placePerson')[0].click();
+  document.querySelectorAll('#peopleList .person canvas')[0].click();
   field('#reframeBar .reframe-zoom input','180');
   field('#reframeBar .reframe-y input','380');
   const zoomedLeft=checkShot(check,'left');
@@ -153,7 +161,7 @@ async function verifyEditor(check, wait, report) {
   $('#singleShot').click();
   key('x');
   check($('#split').hidden && $('#peopleTab').hidden && $('#tlShots').children.length===1,'single shot tools');
-  const sourceBox=$('#singleSource'),bounds=sourceBox.getBoundingClientRect();
+  const sourceBox=$('#singleOverlay .cropBox'),bounds=$('#singleSource').getBoundingClientRect();
   sourceBox.setPointerCapture=()=>{};
   const startX=Math.round(bounds.left+bounds.width/2),distance=Math.round(bounds.width*.2);
   const center=Math.round((.5+distance/bounds.width)*10000)/10000;
@@ -161,10 +169,17 @@ async function verifyEditor(check, wait, report) {
     sourceBox.dispatchEvent(new PointerEvent(type,{pointerId:1,clientX:x,clientY:bounds.top+bounds.height/2}));
   }
   checkShot(check,'right');
-  field('#singleZoom','1.5');
+  const corner=$('#singleOverlay .cropHandle.se'),grip=corner.getBoundingClientRect();
+  corner.setPointerCapture=()=>{};
+  for(const [type,move] of [['pointerdown',0],['pointermove',-.4],['pointerup',-.4]])
+    corner.dispatchEvent(new PointerEvent(type,{pointerId:1,clientX:grip.left+grip.width/2,clientY:grip.top+grip.height/2+move*bounds.height}));
+  check(seatZoom(singleCrop,0)>1.2,'drag a corner to zoom the single shot '+seatZoom(singleCrop,0));
+  $('#singleBar .reframe-reset').click();
+  field('#singleBar .reframe-x input',String(center*1000));
+  field('#singleBar .reframe-zoom input','150');
   await jump(4.5,'right');
   check(JSON.stringify(cuts())===JSON.stringify([[0,center,1.5,.5]]),'fixed crop '+JSON.stringify(cuts()));
-  $('#singleReset').click();
+  $('#singleBar .reframe-reset').click();
   check(JSON.stringify(cuts())==='[[0,0.5]]','reset single shot');
   $('#multipleShots').click();
   check(JSON.stringify(cuts())===previousCuts && !$('#peopleTab').hidden,'restore multiple shots');
@@ -310,7 +325,7 @@ function verifyStyles(check) {
   }
   function at(t){ playhead=t; redraw(); return pixels(); }
   check(styles.length>=32 && $('#gallery').children.length===styles.length,'style gallery');
-  check((!$('#fitCaptions') && !edits().fitCaptions && $('#platform').hidden && $('#platform').value==='reels') && $('#guides').hidden,'safe zone defaults');
+  check((!$('#fitCaptions') && !edits().fitCaptions && $('#platform').disabled && $('#platform').value==='reels') && $('#guides').hidden,'safe zone defaults');
   $('#filters').children[3].click();
   check(galleryItems.length===1 && galleryItems[0].index===4,'single word tag');
   $('#filters').children[0].click();
@@ -318,9 +333,11 @@ function verifyStyles(check) {
   groups[0].text='Make every moment count';
   const centered=at(.4);
   check(centered.count>500 && centered.minX>=0 && centered.maxX<w && Math.abs((centered.minX+centered.maxX)/2-w/2)<w*.04,'lower centered '+JSON.stringify(centered));
+  const stage=()=>JSON.stringify([$('figure'),$('#guideBar')].map(el=>el.getBoundingClientRect())),stageBefore=stage();
   $('#showGuides').click();
+  check(stage()===stageBefore,'overlay switches must not move the preview');
   check(!$('#guides').hidden && $('#guides svg').getBoundingClientRect().width>0 && pixels().hash===centered.hash,'preview guides');
-  check(!$('.chrome')&&!$('#platform').hidden,'safe area only');
+  check(!$('.chrome')&&!$('#platform').disabled,'safe area only');
   $('#showUI').click();
   for(const platform of ['reels','shorts','tiktok']){
     field('#platform',platform);
@@ -329,9 +346,9 @@ function verifyStyles(check) {
     check(a.hash===centered.hash && Math.abs((a.minX+a.maxX)/2-w/2)<w*.04,'platform '+platform+' must not shift captions '+JSON.stringify(a));
   }
   $('#showGuides').click();
-  check(!$('#platform').hidden && $('#guides .safeArea').getAttribute('visibility')==='hidden' && $('#guides .chrome'),'interface only');
+  check(!$('#platform').disabled && $('#guides .safeArea').getAttribute('visibility')==='hidden' && $('#guides .chrome'),'interface only');
   $('#showUI').click();
-  check($('#platform').hidden && $('#guides').hidden,'hidden platform selector');
+  check($('#platform').disabled && $('#guides').hidden,'platform selector off');
   field('#platform','reels');
   $('#showGuides').click();
   field('#pos','.54');
@@ -439,7 +456,10 @@ async function verifyReelMedia(check, wait) {
   const until=async ok=>{for(let i=0;i<200 && !ok();i++)await wait(20)};
   const group=state=>$(`#mediaGroups [data-state=${state}]`),buttons=state=>[...group(state).querySelectorAll('button')].map(b=>b.textContent);
   $('#settingsBtn').click();
+  check(!group('used'),'settings open before the media list');
+  const rowTops=()=>JSON.stringify(['#langSelect','#clearStorage','#mediaSize'].map(id=>$(id).getBoundingClientRect().top)),topBefore=rowTops();
   await until(()=>group('used'));
+  check(rowTops()===topBefore,'the media list must not move the settings');
   check($('#mediaSize').textContent==='4.5 GB' && $('#mediaNote').textContent.includes('Episode'),'Reel media total '+$('#mediaSize').textContent);
   for(const el of $('#mediaGroups').children)el.open=true;
   check(group('used').textContent.includes('Reel 1 · Last seen in Episode'),'Reel media use '+group('used').textContent);
@@ -476,18 +496,28 @@ async function verifyRestored(check, wait, report) {
   await report('log','PASS keyboard timeline, transcribe again, helper progress and cancel');
   $('#apply').click();
   check(!shade.hidden && $('#auto').checked && $('#videoOut').checked && $('#direct').textContent==='Export and save to new timeline','export dialog defaults to both');
-  check(!$('#nameField').hidden && $('#filename').value==='' && /^SC \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}$/.test($('#filename').placeholder),'default timestamped output placeholder');
+  check(!$('#filename').disabled && $('#filename').value==='' && /^SC \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}$/.test($('#filename').placeholder),'default timestamped output placeholder');
+  const dialog=()=>JSON.stringify([$('#delivery'),$('#videoOut'),$('#back')].map(el=>{const r=el.getBoundingClientRect();return [r.top,r.bottom]})),dialogBefore=dialog();
+  const still=()=>check(dialog()===dialogBefore,'export choices must not move the dialog '+dialogBefore+' -> '+dialog());
+  field('#codec','prores');
+  still();
+  check($('#rate').disabled,'ProRes has no bitrate');
+  field('#codec','h264');
   $('#auto').click();
-  check(!$('#nameField').hidden && $('#direct').textContent==='Export','video only action');
+  still();
+  check(!$('#filename').disabled && $('#direct').textContent==='Export','video only action');
   $('#videoOut').click();
-  check($('#nameField').hidden && $('#videoFields').hidden && $('#direct').disabled,'empty output');
+  check($('#filename').disabled && $('#videoFields').disabled && $('#direct').disabled,'empty output');
+  still();
   $('#auto').click();
-  check(!$('#nameField').hidden && $('#videoFields').hidden && $('#direct').textContent==='Save new timeline','timeline only');
+  check(!$('#filename').disabled && $('#videoFields').disabled && $('#direct').textContent==='Save new timeline','timeline only');
+  still();
   await wait(50);
   const savedCfg=await send('getConfig');
   check(savedCfg.saveTimeline===true && savedCfg.exportVideo===false,'persisted export dialog checkboxes');
   $('#direct').click();
   check(busy && !$('#cancel').hidden && !$('#loadingOverlay').hidden,'render busy state');
+  check(getComputedStyle($('#status')).visibility==='hidden','one loading message');
   const progress=$('#loadingProgress'),fill=$('#loadingProgressBar');
   const visibleFill=()=>fill.getBoundingClientRect().right-progress.getBoundingClientRect().left;
   for(let i=0;i<200 && busy && visibleFill()<1;i++)await wait(10);
@@ -543,7 +573,7 @@ async function verifyGroup(check, wait, restored) {
     $('#peopleTab').click();
     const originalSeats=[...layoutAt(150).ids];
     function swap(){
-      $('.placePerson').click();
+      $('#peopleList .person canvas').click();
       document.querySelectorAll('#pins .pin')[1].click()
     }
     swap();

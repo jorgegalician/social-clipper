@@ -85,6 +85,8 @@ EDITOR = [
     ('speech bars', 'rebuild=shownWords!==d.words', 'rebuild=true', 'speech bars were rebuilt'),
     ('helper progress', 'if(busy&&!cancelled)setProgress(100*fraction)', '', 'helper progress'),
     ('confirm before the Trash', 'onclick(){confirmTrash=true;renderMedia()}', 'onclick:()=>showMedia(names)', 'confirm before using the Trash'),
+    ('settings anchored to the top', 'place-items:start center', 'place-items:center', 'must not move the settings'),
+    ('export fields kept in place', "$('#videoFields').disabled=!video", "$('#videoFields').hidden=$('#videoFields').disabled=!video", 'must not move the dialog'),
     ('Cancel during a helper', "send('cancelJob',{op:jobId}).catch(()=>{})", '', 'cancel a running helper'),
 ]
 

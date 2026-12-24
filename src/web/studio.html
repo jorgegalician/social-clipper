@@ -5,7 +5,7 @@
 <label id="sourceLabel" for="source">Source</label>
 <select id="source" aria-label="Source timeline"></select>
 <span id="title"></span>
-<button id="reload">Load active</button>
+<button id="reload">Load active timeline</button>
 <button id="marks">Load I/O</button>
 <button id="settingsBtn" title="Settings" aria-label="Settings"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
 </header>
@@ -14,7 +14,7 @@
 
 <label><input type="checkbox" id="showGuides"><span id="guideLabel">Show guides</span></label>
 <label><input type="checkbox" id="showUI"><span id="uiLabel">Interface</span></label>
-<select id="platform" hidden aria-label="Social platform"><option value="reels">Instagram Reels</option><option value="tiktok">TikTok</option><option value="shorts">YouTube Shorts</option></select>
+<select id="platform" disabled aria-label="Social platform"><option value="reels">Instagram Reels</option><option value="tiktok">TikTok</option><option value="shorts">YouTube Shorts</option></select>
 </div></aside>
 <div id="paneSplitter" role="separator" aria-orientation="vertical" title="Drag to resize preview (double-click to reset)"></div>
 <section><nav><button id="peopleTab" aria-pressed="false">Framing</button><button id="focus" aria-pressed="false">Edit</button><button id="looks" aria-pressed="true">Styles</button><button id="edit" aria-pressed="false">Transcript</button></nav>
@@ -24,8 +24,8 @@
  <div id="framingChoices" class="mode-pills"></div>
  <div id="splitEditor" hidden></div>
  <div class="peopleColumns"><div>
- <div id="sourceView"><canvas id="wide" width="640" height="360"></canvas><div id="cropOverlay" hidden></div><div id="pins"></div></div>
- <div id="reframeBar" hidden></div>
+ <div id="sourceView"><canvas id="wide" width="640" height="360"></canvas><div id="cropOverlay" class="crop-overlay" hidden></div><div id="pins"></div></div>
+ <div id="reframeBar" class="reframe-bar" hidden></div>
  <div id="viewTimes"></div>
  <p id="placeHint"></p>
  </div><div>
@@ -35,14 +35,13 @@
 <div id="framing" hidden>
 <div id="shotModes"><button id="multipleShots">Multiple shots</button><button id="singleShot">Single shot</button></div>
 <div id="singlePanel" hidden>
-<p id="singleHint"></p>
-<div id="singleSource"><canvas id="singleImage"></canvas><div id="singleBox"></div></div>
-<div class="split-zoom-row"><label id="singleZoomLabel" for="singleZoom">Zoom</label><input id="singleZoom" type="range" min="1" max="3" step=".01"><output id="singlePercent"></output><button id="singleReset">Reset framing</button></div>
+<div id="singleSource"><canvas id="singleImage"></canvas><div id="singleOverlay" class="crop-overlay"></div></div>
+<div id="singleBar" class="reframe-bar"></div>
 </div>
 <div id="shotInspector"></div>
 
 </div>
-<div class="row" id="filters"></div><div id="gallery"></div><p id="hint" hidden></p><button id="retranscribe" hidden></button><div id="lines" hidden></div>
+<div class="row" id="filters"></div><div id="gallery"></div><button id="retranscribe" hidden></button><div id="lines" hidden></div>
 <div id="stylePanel" hidden>
  <div class="row"><button id="backStyles" data-style-label="backStyles"></button><strong id="styleName"></strong></div>
  <label><span data-style-label="font"></span><select id="styleFont"><option value="" data-style-label="original"></option><option>Avenir Next</option><option>Helvetica Neue</option><option>Georgia</option><option>Impact</option><option>Menlo</option><option>Palatino</option></select></label>
@@ -69,7 +68,7 @@
 </div>
 <div id="tlWrap"><div id="tlScroll"><div id="tlTrack"><div id="tlRuler"></div><div id="tlShots"></div><div id="tlSpeech"></div><div id="tlPlayhead"></div></div></div></div>
 </div>
-<footer><div class="status-wrap"><span id="statusSpinner" class="spinner" aria-hidden="true"></span><span id="status" role="status">Connecting to Resolve…</span></div><label><input id="captions" type="checkbox" checked> <span id="captionsLabel">Captions</span></label><button id="reveal" hidden>Show in Finder</button><button id="cancel" hidden>Cancel</button><button id="apply" aria-haspopup="dialog" aria-controls="delivery" disabled>Save or export…</button></footer>
+<footer><div class="status-wrap"><span id="status" role="status">Connecting to Resolve…</span></div><label><input id="captions" type="checkbox" checked> <span id="captionsLabel">Captions</span></label><button id="reveal" hidden>Show in Finder</button><button id="cancel" hidden>Cancel</button><button id="apply" aria-haspopup="dialog" aria-controls="delivery" disabled>Save or export…</button></footer>
 <div id="shade" hidden>
 <div id="delivery" role="dialog" aria-modal="true" aria-labelledby="deliveryHeading">
 <div class="dialogHead"><h3 id="deliveryHeading">Save or export</h3><button id="dismiss" aria-label="Close dialog">×</button></div>
@@ -79,11 +78,11 @@
 <label class="row"><input type="checkbox" id="videoOut" checked><span id="videoLabel">Export video</span></label>
 </div>
 <label id="nameField"><span id="fileNameLabel">Name</span> <input id="filename" maxlength="75" placeholder="SC YYYY-MM-DD HH-MM-SS"></label>
-<div id="videoFields">
+<fieldset id="videoFields">
 <div class="field"><span class="field-label" id="folderLabel">Save to</span><div class="path-row"><span class="path-box" id="exportDirDisplay"></span><button type="button" id="chooseExportDir">Choose…</button></div></div>
 <label><span id="formatLabel">Format</span> <select id="codec"><option value="h264">H.264 · MP4 · Social</option><option value="hevc">H.265 · MP4 · Compact</option><option value="prores">ProRes 422 HQ · MOV · Editing</option></select></label>
 <label id="quality"><span id="bitrateLabel">Bitrate</span> <select id="rate"><option value="0">Automatic</option><option value="8000">8 Mbps</option><option value="16000">16 Mbps</option></select></label>
-</div>
+</fieldset>
 <p id="exportNote"></p>
 <div class="dialogActions"><button id="back">Cancel</button><button id="direct">Export</button></div>
 </div></div>
@@ -111,6 +110,7 @@
 <script src="js/caption-box.js"></script>
 <script src="js/caption-draw.js"></script>
 <script src="js/playback.js"></script>
+<script src="js/crop-editor.js"></script>
 <script src="js/single-shot.js"></script>
 <script src="js/layouts.js"></script>
 <script src="js/people.js"></script>

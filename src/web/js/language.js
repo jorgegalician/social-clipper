@@ -16,7 +16,7 @@ function updateExportPathUI(){
 }
 function updateTitle(){
  if(!d){$('#title').textContent='';return}
- $('#title').textContent=(d.marked?tr('fromTime',{time:fmt(d.relative/d.fps)}):'')+(d.frames/d.fps).toFixed(2)+' s'
+ $('#title').textContent=d.marked?tr('fromTime',{time:fmt(d.relative/d.fps)}):''
 }
 function renderFilters(){
  const bar=$('#filters');bar.replaceChildren();
@@ -77,8 +77,6 @@ function applyLanguage(){
  $('#direct').textContent=tr('directExport');
  $('#intro').innerHTML=tr('introHtml');
  for(const id of ['multipleShots','singleShot'])$('#'+id).textContent=tr(id);
- $('#singleZoomLabel').textContent=tr('zoom');
- $('#singleReset').textContent=tr('resetFraming');
  $('#fullSplitBtn').textContent=tr('fullSplit');
  $('#fullSplitBtn').title=tr('fullSplitTitle');
  $('#split').textContent=tr('cutHere');
@@ -88,7 +86,6 @@ function applyLanguage(){
  $('#undo').setAttribute('aria-keyshortcuts','Meta+Z');
  $('#redo').setAttribute('aria-keyshortcuts','Meta+Shift+Z');
 
- $('#hint').textContent=tr('transcriptHint');
  $('#sizeLabel').textContent=tr('size');
  $('#size').options[0].textContent=tr('sizeSmall');
  $('#size').options[1].textContent=tr('sizeMedium');
