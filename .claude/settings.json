@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Bash(git * --hard*)",
+      "Bash(git clean *)",
+      "Bash(git checkout -- *)",
+      "Bash(git restore *)",
+      "Bash(git stash drop *)",
+      "Bash(gh release delete *)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/settings*.json)"
+    ],
+    "ask": [
+      "Bash(scripts/publish.sh *)",
+      "Bash(./scripts/publish.sh *)",
+      "Bash(/*/scripts/publish.sh *)",
+      "Bash(bash *scripts/publish.sh *)",
+      "Bash(*tests/e2e/run.sh --resolve*)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/on-stop.sh"],
+            "timeout": 300,
+            "statusMessage": "Running core checks"
+          }
+        ]
+      }
+    ]
+  }
+}
