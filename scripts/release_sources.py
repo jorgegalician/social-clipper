@@ -70,7 +70,7 @@ def build(resources, target, version, number):
         (root/'SHA256SUMS').write_text(''.join(source(p, root) for p in packages))
         subprocess.run(['tar', 'xf', cached(PYTHON_URL, PYTHON_HASH), '-C', root, 'python/licenses'], check=True)
         shutil.copyfile('/opt/homebrew/LICENSE.txt', root/'Homebrew-LICENSE.txt')
-        for path in (resources/'Sparkle-LICENSE.txt', *(Path('scripts')/name for name in ('build.sh', 'bundle_runtime.py', 'sparkle.sh'))):
+        for path in (resources/'Sparkle-LICENSE.txt', *(Path('scripts')/name for name in ('build.sh', 'bundle_runtime.py', 'signing.sh', 'sparkle.sh'))):
             shutil.copyfile(path, root/path.name)
         (root/'README.txt').write_text(
             f'Social Clipper {version} (build {number}) for Apple silicon\n{URL}/tree/v{version}\n\n'

@@ -24,6 +24,11 @@ if [ "${1:-}" = --print-version ]; then
   echo "$version $number"
   exit 0
 fi
+source scripts/signing.sh
+identity="$(signing_identity)"
+if [ "$identity" = - ]; then
+  echo "NOTE: signing ad-hoc, because the Social Clipper certificate is not in the Keychain" >&2
+fi
 prepare_sparkle
 out="${BUILD_DIR:-build}"
 mkdir -p "$out"
@@ -66,7 +71,7 @@ swiftc -O -wmo -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker @execut
   -module-cache-path /tmp/social-clipper-cache src/app/*.swift -o "$app/MacOS/SocialClipper"
 swiftc -O -module-cache-path /tmp/social-clipper-cache src/faces/faces.swift -o "$app/Resources/faces"
 python="$(uv --no-cache python find --managed-python 3.12)"
-"$python" -I -B scripts/bundle_runtime.py "$app/Resources"
+"$python" -I -B scripts/bundle_runtime.py "$app/Resources" "$identity"
 python3 scripts/bundle_page.py "$app/Resources/studio.html"
 cp "src/launcher/Social Clipper.lua" src/bridge/*.py "$app/Resources/"
 cp -R assets/fonts "$app/Resources/Fonts"
@@ -78,7 +83,8 @@ for sz in 16 32 128 256 512; do
   sips -s format png -z "$sz2" "$sz2" assets/AppIcon.png --out "$iconset/icon_${sz}x${sz}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Resources/AppIcon.icns"
-codesign --force -s - "$stage"
+codesign --force -s "$identity" "$app/Resources/faces"
+codesign --force -s "$identity" "$stage"
 codesign --verify --deep --strict "$stage"
 rm -rf "$target"
 mv "$stage" "$target"

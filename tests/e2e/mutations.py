@@ -76,6 +76,9 @@ UNIT = [
      unit('test_export.OutputTests.test_terminate_stops_local_export_without_leftovers'), 'Cancelled not raised'),
     ('local build number', 'scripts/build.sh', 'number="$number.$ahead"', ':', unit('test_build'), 'AssertionError'),
     ('release branch', 'scripts/build.sh', '--merged HEAD ', '', unit('test_build'), 'AssertionError'),
+    ('release certificate', 'scripts/signing.sh', ' and certificate leaf = H\\"$certificate\\"', '', unit('test_build'), 'AssertionError'),
+    ('email in a release', 'scripts/check_private.py', '(*private, CERTIFICATE)', '(CERTIFICATE,)', unit('test_build'), 'AssertionError'),
+    ('Apple Development certificate', 'scripts/check_private.py', '(*private, CERTIFICATE)', 'private', unit('test_build'), 'AssertionError'),
 ]
 
 # These run the editor in WebKit after reopening a draft.

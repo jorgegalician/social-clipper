@@ -16,7 +16,7 @@ def dependencies(binary):
             yield name
 
 
-def bundle(resources):
+def bundle(resources, identity):
     runtime = resources / 'runtime'
     tools = runtime / 'bin'
     tools.mkdir(parents=True)
@@ -72,8 +72,8 @@ def bundle(resources):
         for name in dependencies(binary):
             if name != '@loader_path/' + Path(name).name or not (tools / Path(name).name).is_file():
                 raise ValueError(f'Unresolved dependency of {binary}: {name}')
-        subprocess.run(['codesign', '--force', '-s', '-', binary], check=True)
+        subprocess.run(['codesign', '--force', '-s', identity, binary], check=True)
 
 
 if __name__ == '__main__':
-    bundle(Path(sys.argv[1]))
+    bundle(Path(sys.argv[1]), sys.argv[2])

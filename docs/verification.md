@@ -24,7 +24,7 @@ The probe does not test the physical speakers, the installed bundle or every dev
 | Area | Not covered |
 |---|---|
 | Undo and redo | Physical Mac keyboard shortcuts and native menu routing |
-| Distribution | Gatekeeper and an installed upgrade. `scripts/publish.sh --dry-run patch` tests local signing and packaging. Publication checks live downloads |
+| Distribution | Gatekeeper, an installed upgrade and whether macOS keeps permissions after one. `scripts/publish.sh --dry-run patch` tests local signing and packaging, and searches the DMG for private email addresses. Publication checks live downloads |
 | Bundled runtime | Clean-machine installation, first-launch menu setup and live Resolve integration |
 | Cancel, progress and quitting | Cancelling Resolve transcription and Quick Export uses doubles. The quit confirmation needs a manual check |
 | Storage | Estimates come from sample captions and typical bitrates |

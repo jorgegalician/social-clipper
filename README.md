@@ -37,7 +37,7 @@ Demo footage from [The Joe Rogan Experience #2527 with MrBeast](https://www.yout
 
 ## Using the Mac app
 
-Open the downloaded DMG and drag **Social Clipper.app** to **Applications** and open it there. This build targets Apple silicon on macOS 15 or later. It contains Python, FFmpeg, FFprobe, their libraries and the face helper. Editors do not need Homebrew, Swift, Python or a network connection to load the runtime. The app is ad-hoc signed and has not been notarized by Apple. If macOS cannot verify the developer, review [Apple’s first-launch instructions](https://support.apple.com/en-us/102445) and proceed only if you trust the download.
+Open the downloaded DMG and drag **Social Clipper.app** to **Applications** and open it there. This build targets Apple silicon on macOS 15 or later. It contains Python, FFmpeg, FFprobe, their libraries and the face helper. Editors do not need Homebrew, Swift, Python or a network connection to load the runtime. The app has not been notarized by Apple. If macOS cannot verify the developer, review [Apple’s first-launch instructions](https://support.apple.com/en-us/102445) and proceed only if you trust the download.
 
 Install DaVinci Resolve Studio separately. Enable local scripting under **Preferences → System → General**, install the speech model in Extras Download Manager, and open a project on the Edit page. On launch from `/Applications/Social Clipper.app`, it adds the optional Workspace → Scripts launcher for the current account if missing. Restart Resolve if the menu has not refreshed.
 

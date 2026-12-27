@@ -1,5 +1,7 @@
-import os, shutil, subprocess, tempfile, unittest
+import os, plistlib, shutil, subprocess, tempfile, unittest
 from pathlib import Path
+
+import check_private
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -41,6 +43,32 @@ class LocalVersionTests(unittest.TestCase):
             git('tag', 'v2.0.0')
             git('checkout', 'main')
             self.assertEqual(version(), '1.10.0 4.2')
+
+
+class ReleaseSignatureTests(unittest.TestCase):
+    def test_other_signatures_are_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder)/'Social Clipper.app'
+            (app/'Contents/MacOS').mkdir(parents=True)
+            shutil.copy('/usr/bin/true', app/'Contents/MacOS/SocialClipper')
+            (app/'Contents/Info.plist').write_bytes(plistlib.dumps(
+                dict(CFBundleExecutable='SocialClipper', CFBundleIdentifier='local.amiga.SocialClipper')))
+            subprocess.run(['codesign', '--force', '-s', '-', app], check=True, capture_output=True)
+            result = subprocess.run(['bash', '-c', 'source scripts/signing.sh; check_release_signature "$1"', '-', app],
+                                    cwd=ROOT, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('is not signed with the Social Clipper certificate', result.stderr)
+
+    def test_private_strings_are_found_in_binary_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder)/'nested/binary'
+            file.parent.mkdir()
+            for data, private in [(b'\0clean someone.else@example.invalid\xff', False),
+                                  (b'\0Me@Example.invalid\xff', True),
+                                  ('me@example.invalid'.encode('utf-16-le'), True),
+                                  (b'\0Apple Development: Someone (ABCDE12345)\0', True)]:
+                file.write_bytes(data)
+                self.assertEqual(list(check_private.leaks(folder, {'me@example.invalid'})), [file] if private else [], data)
 
 
 if __name__ == '__main__':
