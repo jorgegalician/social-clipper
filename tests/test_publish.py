@@ -35,6 +35,15 @@ class PublishingTests(unittest.TestCase):
                  patch.object(p.subprocess,'run'), self.assertRaises(ValueError):
                 p.preflight('abc','v1.0.0','v1.0.1',False)
 
+    def test_empty_notes_stop_the_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            notes = Path(tmp)/'notes.txt'
+            notes.write_text('- Clearer labels\n')
+            self.assertEqual(p.read_notes(notes), '- Clearer labels')
+            notes.write_text(' \n')
+            with self.assertRaises(ValueError):
+                p.read_notes(notes)
+
     def test_partial_verification_never_publishes(self):
         for status, line in [(0,'PARTIAL'), (1,p.SUCCESS)]:
             proc = MagicMock(stdout=[line])

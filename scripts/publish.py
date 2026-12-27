@@ -90,6 +90,12 @@ def preflight(head, old_tag, tag, dry):
     return old
 
 
+def read_notes(path):
+    text = Path(path).read_text().strip()
+    require(text, f'{path} is empty')
+    return text
+
+
 def verify_checkout():
     with subprocess.Popen(['bash', 'scripts/verify.sh'], stdout=subprocess.PIPE, text=True) as proc:
         last = ''
@@ -144,7 +150,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, prog='scripts/publish.sh')
     parser.add_argument('version', help='patch, minor, major or X.Y.Z')
     parser.add_argument('--dry-run', action='store_true', help='Test and sign locally, allow uncommitted changes')
+    parser.add_argument('--notes', metavar='FILE', help='Release notes to use instead of the commit subjects')
     args = parser.parse_args()
+    written = read_notes(args.notes) if args.notes else None
     require(os.environ['RELEASES_URL'] == URL + '/releases', 'Unexpected Sparkle destination')
     head = output('git', 'rev-parse', 'HEAD')
     live = latest()
@@ -161,7 +169,7 @@ def main():
         new = bump(current, args.version)
         tag = 'v' + new
         old = preflight(head, previous, tag, args.dry_run)
-        changes = output('git', 'log', '--no-merges', '--format=- %s', f'{old}..{head}')
+        changes = written or output('git', 'log', '--no-merges', '--format=- %s', f'{old}..{head}')
         changes = changes or f'Updates since {previous}'
         print(f'{previous} → {tag}, build {number+1}\n{changes}')
         verify_checkout()

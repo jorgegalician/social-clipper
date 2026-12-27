@@ -226,7 +226,7 @@ async function verifyEditor(check, wait, report) {
   await jump(53/30,'left');
   await jump(54/30,'right');
   key(' ');
-  await wait(500);
+  await wait(500+(Number(await report('latency',''))||0)); // Bluetooth output starts later
   check(playing && playhead>2,'space start');
   document.querySelectorAll('#tlShots .tl-clip')[0].click();
   for(let i=0;i<50 && (!playing || activeV.paused || activeV.seeking || playhead>=1 || playhead<.05);i++) await wait(20);
