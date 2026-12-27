@@ -2,6 +2,16 @@
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const check = (ok, reason) => { if (!ok) throw Error(reason); };
   const report = (action, text) => window.webkit.messageHandlers.studio.postMessage({action, text});
+  // Name outside interference in a failure. None of these notes can turn a failure into a pass.
+  const outside = [], startDelay = Number(await report('latency','')) || 0;
+  const noteHidden = () => { if (document.hidden) outside.push('the test window was hidden'); };
+  document.addEventListener('visibilitychange', noteHidden);
+  // Taking out an AirPod or pressing a media key reaches the page here and would pause the test.
+  for (const command of ['play','pause'])
+    navigator.mediaSession?.setActionHandler(command, () => {
+      outside.push('macOS sent '+command);
+      report('log','NOTE: ignored a '+command+' command from macOS');
+    });
   try {
     for (let i=0; i<100 && (busy || !d || activeV.readyState<2); i++) await wait(50);
     check(d && !busy && activeV.readyState>=2, 'load: '+$('#status').textContent);
@@ -316,5 +326,9 @@
     check(!playing && $('#play').dataset.icon==='play', 'mediaKey pause did not sync');
     if (phase==='edit') await verifyEditor(check, wait, report);
     await report('pass','');
-  } catch (e) { await report('fail',String(e)+" "+e.stack); }
+  } catch (e) {
+    const endDelay = Number(await report('latency','')) || 0;
+    if (endDelay!==startDelay) outside.push('the output delay changed from '+startDelay+' to '+endDelay+' ms');
+    await report('fail',String(e)+" "+e.stack+(outside.length ? "\nOUTSIDE INTERFERENCE: "+[...new Set(outside)].join(', ') : ''));
+  }
 })();

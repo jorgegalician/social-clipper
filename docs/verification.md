@@ -9,6 +9,7 @@ The probe needs macOS Screen & System Audio Recording access for the runner, Swi
 ## Reading a failure
 
 - Inspect the phase, time, fps, draws per second and both tone counts. Repeat the focused probe in isolation, then rerun the full suite after fixing the cause.
+- `OUTSIDE INTERFERENCE` means the window was hidden, the sound output changed or macOS sent a media command during the test. Leave the Mac alone and rerun. The check still counts as failed.
 - A zero tone count during playback can indicate silent output or failed system capture.
 
 ## Measurements behind the thresholds
