@@ -142,6 +142,12 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, WKScriptMessageHa
         }.joined(separator: "\n")
         cfg.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: cfg)
+        // Switching Spaces hides the window for about a second, and WebKit slows hidden pages.
+        // WebKit's own test switch stops that, so using the Mac does not fail the check.
+        let occlusion = Selector(("_setWindowOcclusionDetectionEnabled:"))
+        guard web.responds(to: occlusion) else { fail("WebKit no longer offers the occlusion switch") }
+        typealias SetFlag = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(web.method(for: occlusion), to: SetFlag.self)(web, occlusion, false)
         window = NSWindow(contentRect: NSRect(x:0,y:0,width:1080,height:760), styleMask:[.titled], backing:.buffered, defer:false)
         window.title = "Social Clipper · Playback check"
         window.level = .floating
